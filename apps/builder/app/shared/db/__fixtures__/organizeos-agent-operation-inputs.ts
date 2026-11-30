@@ -177,8 +177,8 @@ export const operationInputs: Record<string, unknown> = {
   },
   "folders.create": { name: "Blog", slug: "blog" },
   "folders.update": { folderId: "root", values: { name: "Pages" } },
-  "folders.delete": { folderId: "root" },
-  "folders.duplicate": { folderId: "root", projectId: "fixture-project" },
+  "folders.delete": { folderId: "news" },
+  "folders.duplicate": { folderId: "news", projectId: "fixture-project" },
   "pageTransfer.insert": {
     targetFolderId: "root",
     item: {
@@ -227,11 +227,14 @@ export const operationInputs: Record<string, unknown> = {
   "slots.attach": { sourceSlotId: "slot", parentInstanceId: "section" },
   "slots.extract": { instanceSelector: ["heading", "section", "homeBody"] },
   "instances.move": {
-    moves: [{ instanceId: "heading", parentInstanceId: "scoped" }],
+    moves: [{ instanceId: "heading", parentInstanceId: "homeBody" }],
   },
   "instances.reparent": {
     sourceInstanceSelector: ["heading", "section", "homeBody"],
-    dropTarget: { parentSelector: ["scoped", "homeBody"], position: "end" },
+    dropTarget: {
+      parentSelector: ["para", "section", "homeBody"],
+      position: "end",
+    },
   },
   "instances.fillGrid": {
     parentInstanceId: "section",
@@ -253,7 +256,7 @@ export const operationInputs: Record<string, unknown> = {
   },
   "instances.clone": {
     sourceInstanceId: "heading",
-    targetParentInstanceId: "scoped",
+    targetParentInstanceId: "homeBody",
   },
   "instances.duplicateAfterItself": {
     sourceInstanceId: "heading",
@@ -416,7 +419,11 @@ export const operationInputs: Record<string, unknown> = {
   },
   "resources.create": { resource, scopeInstanceId: "section" },
   "resources.update": { resourceId: "formResource", values: { name: "form2" } },
-  "resources.replaceText": { find: "example.org", replace: "example.com" },
+  "resources.replaceText": {
+    find: "form",
+    replace: "contact",
+    fields: ["name"],
+  },
   "resources.upsert": { resource, scopeInstanceId: "section" },
   "resources.upsertProp": {
     instanceId: "resourceForm",
@@ -424,7 +431,7 @@ export const operationInputs: Record<string, unknown> = {
     resource: { ...resource, method: "post" },
   },
   "resources.delete": { resourceId: "formResource", force: true },
-  "assetFolders.create": { name: "Folder" },
+  "assetFolders.create": { name: "Uploads" },
   "assetFolders.update": { folderId: "folder", values: { name: "x" } },
   "assetFolders.delete": { folderId: "folder" },
   "assetFolders.duplicate": { folderId: "folder" },
@@ -455,7 +462,12 @@ export const operationInputs: Record<string, unknown> = {
  */
 export const mappedOperationTools: Record<
   string,
-  { tool: string; textTargetId?: string; styleTargetId?: string }
+  {
+    tool: string;
+    textTargetId?: string;
+    styleTargetId?: string;
+    duplicateSourceId?: string;
+  }
 > = {
   "pages.create": { tool: "website_create_page" },
   "pages.update": { tool: "website_update_page" },
@@ -475,6 +487,9 @@ export const mappedOperationTools: Record<
     styleTargetId: "section",
   },
   "instances.move": { tool: "website_move_element" },
-  "instances.duplicateAfterItself": { tool: "website_duplicate_element" },
+  "instances.duplicateAfterItself": {
+    tool: "website_duplicate_element",
+    duplicateSourceId: "heading",
+  },
   "instances.delete": { tool: "website_delete_element" },
 };

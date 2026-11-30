@@ -115,8 +115,29 @@ const MAX_DEPTH = 16;
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 // B2: the characters that could end a value, a declaration or a rule, or
-// start an at-rule or a tag, in the published stylesheet.
-const SERIALIZED_REFUSED = /[{};<>\\@\u0000-\u001f\u007f]/;
+// start an at-rule, a tag or a comment, in the published stylesheet.
+const SERIALIZED_REFUSED = /[{};<>\\@\u0000-\u001f\u007f]|\/\*|\*\//;
+
+/**
+ * Whether a quote opens a string that never closes. Backslashes are refused
+ * before this runs, so a quote cannot be escaped and a plain scan is exact.
+ */
+const hasUnclosedString = (text: string) => {
+  let index = 0;
+  while (index < text.length) {
+    const quote = text[index];
+    if (quote === '"' || quote === "'") {
+      const end = text.indexOf(quote, index + 1);
+      if (end === -1) {
+        return true;
+      }
+      index = end + 1;
+    } else {
+      index += 1;
+    }
+  }
+  return false;
+};
 
 /** The unparsed rule: CSS value text with no URL, no unlisted function and no escape. */
 export const unparsedTextAllowed = (text: string): boolean => {
@@ -126,7 +147,12 @@ export const unparsedTextAllowed = (text: string): boolean => {
     CONTROL.test(text) ||
     text.includes("\\") ||
     text.includes("@") ||
-    text.includes("<")
+    text.includes("<") ||
+    // a comment opened in one value could swallow what the stylesheet
+    // writes after it, and one closed could end another's
+    text.includes("/*") ||
+    text.includes("*/") ||
+    hasUnclosedString(text)
   ) {
     return false;
   }
@@ -288,9 +314,11 @@ export const styleDeclarationAllowed = (
   const cssProperty = property.startsWith("--")
     ? property
     : hyphenateProperty(property);
+  // A sentinel rule after the declaration: whatever the value does, the
+  // sentinel must come back exactly as written, as the second of two rules.
   const parse = { clean: true };
   try {
-    const ast = csstree.parse(`a{${cssProperty}:${text}}`, {
+    const ast = csstree.parse(`a{${cssProperty}:${text}}b{c:d}`, {
       onParseError: () => {
         parse.clean = false;
       },
@@ -299,7 +327,12 @@ export const styleDeclarationAllowed = (
       return false;
     }
     const rules = ast.children.toArray();
-    if (rules.length !== 1 || rules[0].type !== "Rule") {
+    if (
+      rules.length !== 2 ||
+      rules[0].type !== "Rule" ||
+      rules[1].type !== "Rule" ||
+      csstree.generate(rules[1]) !== "b{c:d}"
+    ) {
       return false;
     }
     const declarations = rules[0].block.children.toArray();

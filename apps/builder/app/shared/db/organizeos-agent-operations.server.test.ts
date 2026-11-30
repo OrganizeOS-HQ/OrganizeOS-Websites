@@ -46,7 +46,8 @@ const outcomeOf = async (
   id: string,
   tool: AgentWriteTool,
   textTargetId?: string,
-  styleTargetId?: string
+  styleTargetId?: string,
+  duplicateSourceId?: string
 ) => {
   const ran = await runOperationOnFixture(id, operationInputs[id]);
   if (ran.kind === "error") {
@@ -63,6 +64,7 @@ const outcomeOf = async (
     imageAssetIds,
     textTargetId,
     styleTargetId,
+    duplicateSourceId,
   });
   if (filtered.ok) {
     return "accepted";
@@ -77,6 +79,90 @@ const sortedObject = (entries: Array<[string, unknown]>) =>
   Object.fromEntries(
     entries.sort(([left], [right]) => (left < right ? -1 : 1))
   );
+
+/** The eleven mutations the write tools map to. */
+const mappedMutationIds = new Set(Object.keys(mappedOperationTools));
+
+/**
+ * Operations outside the mapping that the strictest tool may still accept on
+ * their fixture input, each for the reason given. Anything else accepted
+ * fails here, whatever the snapshot says.
+ */
+const acceptedExceptions: Record<string, string> = {
+  "designTokens.create":
+    "adds a new token with filtered styles that nothing selects",
+  "instances.clone": "copies a plain heading under the page root",
+  "instances.deleteBySelector": "deletes a plain heading that holds no data",
+  "instances.insertComponent": "inserts one empty div",
+  "instances.insertMdxText": "inserts a paragraph of text with bold",
+  "instances.wrap": "wraps a plain heading in a new div",
+  "runtimeUi.integrate": "inserts the same filtered fragment as insert_html",
+};
+
+const checkAccepted = (entries: Array<[string, string]>) => {
+  for (const [key, outcome] of entries) {
+    if (outcome !== "accepted") {
+      continue;
+    }
+    const [id] = key.split(" as ");
+    expect(
+      mappedMutationIds.has(id) || Object.hasOwn(acceptedExceptions, id),
+      `${key} is accepted but neither mapped nor a listed exception`
+    ).toBe(true);
+  }
+};
+
+/**
+ * Operations that write outside the six namespaces but whose fixture input
+ * cannot run, each with the reason; every other one must be refused by the
+ * filter (not stopped by the runtime), so the table proves rule 1 on it.
+ */
+const outsideWritesNotRun: Record<string, string> = {
+  "contentBlocks.connectSource": "needs an Asset content session",
+  "contentBlocks.switchSource": "needs an Asset content session",
+  "contentBlocks.disconnectSource": "needs an Asset content session",
+  "contentBlocks.editSource": "needs an Asset content session",
+  "contentBlocks.updateFrontmatter": "needs an Asset content session",
+  "contentBlocks.migrateTemplateReferences": "needs an Asset content session",
+  "responseHeaders.delete":
+    "needs a stored response header, which the fixture's settings lack",
+  "pages.copy": "needs a full source project snapshot as input",
+  "pageTemplates.update": "the fixture holds no page template",
+  "pageTemplates.delete": "the fixture holds no page template",
+  "pageTemplates.duplicate": "the fixture holds no page template",
+  "pageTemplates.createPage": "the fixture holds no page template",
+  "pageTransfer.insert": "needs a full transfer fragment of a page",
+  "assetsResources.update": "the fixture holds no assets resource",
+};
+
+const sixNamespaces = new Set([
+  "pages",
+  "instances",
+  "props",
+  "styles",
+  "styleSources",
+  "styleSourceSelections",
+]);
+
+const checkOutsideWrites = (entries: Array<[string, string]>) => {
+  const outcomes = new Map(entries);
+  for (const operation of builderRuntimeOperations) {
+    if (
+      operation.kind !== "mutation" ||
+      operation.writeNamespaces.every((namespace) =>
+        sixNamespaces.has(namespace)
+      ) ||
+      Object.hasOwn(outsideWritesNotRun, operation.id)
+    ) {
+      continue;
+    }
+    const outcome = outcomes.get(operation.id)!;
+    if (outcome === "accepted") {
+      continue; // checked by checkAccepted
+    }
+    expect(outcome, operation.id).toMatch(/^refused:/);
+  }
+};
 
 describe("the outcome table", () => {
   test("every mutation operation has an input", () => {
@@ -98,20 +184,24 @@ describe("the outcome table", () => {
       ]);
     }
     // plan amendment B9: each mapped mutation under its own tool too
-    for (const [id, { tool, textTargetId, styleTargetId }] of Object.entries(
-      mappedOperationTools
-    )) {
+    for (const [
+      id,
+      { tool, textTargetId, styleTargetId, duplicateSourceId },
+    ] of Object.entries(mappedOperationTools)) {
       entries.push([
         `${id} as ${tool}`,
         await outcomeOf(
           id,
           tool as AgentWriteTool,
           textTargetId,
-          styleTargetId
+          styleTargetId,
+          duplicateSourceId
         ),
       ]);
     }
     expect(entries.length).toBe(builderRuntimeOperations.length + 11);
+    checkAccepted(entries);
+    checkOutsideWrites(entries);
     await expect(
       `${JSON.stringify(sortedObject(entries), null, 2)}\n`
     ).toMatchFileSnapshot(

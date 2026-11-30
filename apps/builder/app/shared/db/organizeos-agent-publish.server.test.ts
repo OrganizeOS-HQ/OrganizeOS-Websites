@@ -10,6 +10,9 @@
 // The fixture's own HtmlEmbed, bound Text and font are removed before generation:
 // the test judges what the agent added, not the person's content.
 import { describe, expect, test } from "vitest";
+import { createElement, Fragment } from "react";
+import { renderToString } from "react-dom/server";
+import { transformWithEsbuild } from "vite";
 import * as csstree from "css-tree";
 import { generateWebstudioComponent } from "@webstudio-is/react-sdk";
 import type { BuilderState } from "@webstudio-is/project-build/state";
@@ -222,6 +225,72 @@ const checkGenerated = (state: BuilderState) => {
   }
 };
 
+// Components the generated code imports, stood in by plain elements: the
+// render proves the structure renders (a void element with children, for
+// one, throws), not how each component looks.
+const stubComponent = ({ children }: { children?: unknown }) =>
+  createElement("div", null, children as never);
+
+/** Each page's generated component, compiled and rendered to HTML. */
+const renderPages = async (state: BuilderState) => {
+  const css = generateCss({
+    assets: state.assets ?? new Map(),
+    instances: state.instances ?? new Map(),
+    props: state.props ?? new Map(),
+    breakpoints: state.breakpoints ?? new Map(),
+    styles: state.styles ?? new Map(),
+    styleSourceSelections: state.styleSourceSelections ?? new Map(),
+    componentMetas,
+    assetBaseUrl: "/cgi/asset/",
+    atomic: true,
+  });
+  const html: string[] = [];
+  for (const page of state.pages?.pages.values() ?? []) {
+    const code = generateWebstudioComponent({
+      scope: createScope(),
+      name: "Page",
+      rootInstanceId: page.rootInstanceId,
+      parameters: [],
+      instances: state.instances ?? new Map(),
+      props: state.props ?? new Map(),
+      dataSources: state.dataSources ?? new Map(),
+      metas: componentMetas,
+      classesMap: css.classes,
+    });
+    const compiled = await transformWithEsbuild(code, "page.tsx", {
+      loader: "tsx",
+      jsx: "transform",
+      jsxFactory: "React.createElement",
+      jsxFragment: "React.Fragment",
+    });
+    const components = [
+      ...new Set(
+        Array.from(code.matchAll(/<([A-Z][A-Za-z0-9]*)/g), (m) => m[1])
+      ),
+    ].filter((name) => name !== "Fragment");
+    const Page = new Function(
+      "React",
+      "Fragment",
+      "useVariableState",
+      "renderText",
+      ...components,
+      `${compiled.code}\nreturn Page;`
+    )(
+      { createElement, Fragment },
+      Fragment,
+      (value: unknown) => [value, () => {}],
+      (value: unknown) => (value == null ? "" : String(value)),
+      ...components.map(() => stubComponent)
+    );
+    html.push(renderToString(createElement(Page)));
+  }
+  for (const page of html) {
+    expect(page.toLowerCase()).not.toContain("<script");
+    expect(page.toLowerCase()).not.toContain("javascript:");
+  }
+  return html;
+};
+
 const acceptedRuns = Object.entries(outcomes as Record<string, string>)
   .filter(([, outcome]) => outcome === "accepted")
   .map(([key]) => {
@@ -236,6 +305,10 @@ const acceptedRuns = Object.entries(outcomes as Record<string, string>)
         tool === undefined
           ? undefined
           : mappedOperationTools[id]?.styleTargetId,
+      duplicateSourceId:
+        tool === undefined
+          ? undefined
+          : mappedOperationTools[id]?.duplicateSourceId,
     };
   });
 
@@ -244,13 +317,14 @@ describe("what an accepted write publishes", () => {
     expect(acceptedRuns.length).toBeGreaterThanOrEqual(11);
   });
 
-  test("the fixture's own page passes, once its embed and binding are removed", () => {
+  test("the fixture's own page passes, once its embed and binding are removed", async () => {
     checkGenerated(withoutPersonCode(loadAgentFixture().state));
+    await renderPages(withoutPersonCode(loadAgentFixture().state));
   });
 
   test.each(acceptedRuns)(
     "$key",
-    async ({ id, tool, textTargetId, styleTargetId }) => {
+    async ({ id, tool, textTargetId, styleTargetId, duplicateSourceId }) => {
       const ran = await runOperationOnFixture(id, operationInputs[id]);
       if (ran.kind !== "mutation") {
         throw new Error(`${id} did not run: ${ran.code}`);
@@ -262,11 +336,13 @@ describe("what an accepted write publishes", () => {
         imageAssetIds: ran.imageAssetIds,
         textTargetId,
         styleTargetId,
+        duplicateSourceId,
       });
       if (filtered.ok === false) {
         throw new Error(`${id} was refused: ${filtered.refusal.reason}`);
       }
       checkGenerated(withoutPersonCode(filtered.after));
+      await renderPages(withoutPersonCode(filtered.after));
     }
   );
 
@@ -293,6 +369,7 @@ describe("what an accepted write publishes", () => {
       existingTokenNames: new Set(["brand"]),
       breakpoints: fixture.state.breakpoints!,
       imageAssetIds: fixture.imageAssetIds,
+      existingIdValues: new Set(),
     });
     if (prepared.ok === false) {
       throw new Error(prepared.refusal.reason);
@@ -315,6 +392,7 @@ describe("what an accepted write publishes", () => {
     if (filtered.ok) {
       const state = withoutPersonCode(filtered.after);
       checkGenerated(state);
+      await renderPages(state);
       const { code } = generate(state, true);
       expect(code).toContain('href={"https://example.org/donate"}');
       const images = Array.from(state.instances!.values()).filter(
@@ -325,7 +403,86 @@ describe("what an accepted write publishes", () => {
   });
 });
 
+const insertHtml = async (html: string) => {
+  const fixture = loadAgentFixture();
+  const prepared = prepareAgentFragment(html, {
+    existingTokenNames: new Set(["brand"]),
+    breakpoints: fixture.state.breakpoints!,
+    imageAssetIds: fixture.imageAssetIds,
+    existingIdValues: new Set(),
+  });
+  if (prepared.ok === false) {
+    return prepared;
+  }
+  const ran = await runOperationOnFixture("instances.insertFragment", {
+    parentInstanceId: "section",
+    fragment: prepared.value.fragment,
+    mode: "append",
+  });
+  if (ran.kind !== "mutation") {
+    throw new Error(ran.code);
+  }
+  return filterAgentPayload({
+    tool: "website_insert_html",
+    before: ran.state,
+    payload: ran.mutation.payload,
+    imageAssetIds: ran.imageAssetIds,
+  });
+};
+
+describe("the adversarial review's inputs", () => {
+  test.each([
+    '<style>.donate-button.zz{color:red}</style><div class="donate-button zz">a</div>',
+    '<style>.sr-only .q{color:red}</style><div class="sr-only"><p class="q">t</p></div>',
+  ])("publishes no class of its own: %s", async (html) => {
+    const filtered = await insertHtml(html);
+    if (filtered.ok === false) {
+      throw new Error(filtered.refusal.reason);
+    }
+    const state = withoutPersonCode(filtered.after);
+    checkGenerated(state);
+    const { code } = generate(state, true);
+    for (const [, classes] of code.matchAll(/className=\{`([^`]*)`\}/g)) {
+      for (const name of classes.split(/\s+/).filter(Boolean)) {
+        expect(name).toMatch(/^(?:w-[a-z0-9-]+|c[a-z0-9]+)$/);
+      }
+    }
+    for (const html of await renderPages(state)) {
+      expect(html).not.toMatch(/donate-button|sr-only|\bzz\b/);
+    }
+  });
+
+  test.each([
+    "<div style='font-family: \"x}a[href*=donate]{display:none}\"'>x</div>",
+    '<div style="--c: attr(data-x)">x</div>',
+    '<div style="--a: var(--b, url(x))">x</div>',
+    '<a href="javascript:alert(1)">x</a>',
+    '<a href="/x" rel="evil">x</a>',
+    '<img src="https://evil.example/x.png">',
+    '<div onclick="alert(1)">x</div>',
+    "<script>alert(1)</script>",
+    "<style>:root{--a:red}</style><p>x</p>",
+    "<style>.\\7b x{color:red}</style><p>x</p>",
+    '<style>.a:nth-child(2){color:red}</style><p class="a">x</p>',
+    "<iframe></iframe>",
+  ])("is refused before generation: %s", async (html) => {
+    const filtered = await insertHtml(html);
+    expect(filtered.ok).toBe(false);
+  });
+});
+
 describe("the check itself", () => {
+  test("rendering catches a structure that cannot render: an hr holding a child", async () => {
+    const { state } = loadAgentFixture();
+    state.instances!.set("heading", {
+      ...state.instances!.get("heading")!,
+      tag: "hr",
+    });
+    await expect(renderPages(withoutPersonCode(state))).rejects.toThrow(
+      /self-closing tag and must neither have/
+    );
+  });
+
   test("it catches a font family that closes its rule, written past the filters", () => {
     const { state } = loadAgentFixture();
     const styles = new Map(state.styles);
@@ -340,7 +497,10 @@ describe("the check itself", () => {
     });
     expect(() =>
       checkGenerated(withoutPersonCode({ ...state, styles }))
-    ).toThrow();
+    ).toThrow(
+      // the stylesheet no longer parses as generated rules
+      /Selector is expected/
+    );
   });
 
   test("it catches an absolute URL outside an a's href", () => {
@@ -355,7 +515,10 @@ describe("the check itself", () => {
     });
     expect(() =>
       checkGenerated(withoutPersonCode({ ...state, props }))
-    ).toThrow();
+    ).toThrow(
+      // the URL is found outside an a's href
+      /not to match \/https\?:/
+    );
   });
 });
 

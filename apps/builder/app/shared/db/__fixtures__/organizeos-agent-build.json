@@ -7,7 +7,9 @@
   "pages": {
     "homePageId": "home",
     "rootFolderId": "root",
-    "meta": { "siteName": "Fixture" },
+    "meta": {
+      "siteName": "Fixture"
+    },
     "pages": [
       {
         "id": "home",
@@ -23,7 +25,9 @@
         "title": "\"About\"",
         "path": "/about",
         "rootInstanceId": "aboutBody",
-        "meta": { "description": "\"About us\"" }
+        "meta": {
+          "description": "\"About us\""
+        }
       }
     ],
     "folders": [
@@ -31,15 +35,36 @@
         "id": "root",
         "name": "Root",
         "slug": "",
-        "children": ["home", "about"]
+        "children": ["home", "about", "news"]
+      },
+      {
+        "id": "news",
+        "name": "News",
+        "slug": "news",
+        "children": []
       }
     ]
   },
   "breakpoints": [
-    { "id": "base", "label": "" },
-    { "id": "bp991", "label": "Tablet", "maxWidth": 991 },
-    { "id": "bp767", "label": "Mobile landscape", "maxWidth": 767 },
-    { "id": "bp479", "label": "Mobile portrait", "maxWidth": 479 }
+    {
+      "id": "base",
+      "label": ""
+    },
+    {
+      "id": "bp991",
+      "label": "Tablet",
+      "maxWidth": 991
+    },
+    {
+      "id": "bp767",
+      "label": "Mobile landscape",
+      "maxWidth": 767
+    },
+    {
+      "id": "bp479",
+      "label": "Mobile portrait",
+      "maxWidth": 479
+    }
   ],
   "instances": [
     {
@@ -48,8 +73,14 @@
       "component": "ws:element",
       "tag": "body",
       "children": [
-        { "type": "id", "value": "section" },
-        { "type": "id", "value": "scoped" }
+        {
+          "type": "id",
+          "value": "section"
+        },
+        {
+          "type": "id",
+          "value": "scoped"
+        }
       ]
     },
     {
@@ -58,16 +89,46 @@
       "component": "ws:element",
       "tag": "section",
       "children": [
-        { "type": "id", "value": "heading" },
-        { "type": "id", "value": "para" },
-        { "type": "id", "value": "link" },
-        { "type": "id", "value": "image" },
-        { "type": "id", "value": "box" },
-        { "type": "id", "value": "boundText" },
-        { "type": "id", "value": "embed" },
-        { "type": "id", "value": "signup" },
-        { "type": "id", "value": "resourceForm" },
-        { "type": "id", "value": "collection" }
+        {
+          "type": "id",
+          "value": "heading"
+        },
+        {
+          "type": "id",
+          "value": "para"
+        },
+        {
+          "type": "id",
+          "value": "link"
+        },
+        {
+          "type": "id",
+          "value": "image"
+        },
+        {
+          "type": "id",
+          "value": "box"
+        },
+        {
+          "type": "id",
+          "value": "boundText"
+        },
+        {
+          "type": "id",
+          "value": "embed"
+        },
+        {
+          "type": "id",
+          "value": "signup"
+        },
+        {
+          "type": "id",
+          "value": "resourceForm"
+        },
+        {
+          "type": "id",
+          "value": "collection"
+        }
       ]
     },
     {
@@ -75,7 +136,12 @@
       "id": "heading",
       "component": "ws:element",
       "tag": "h2",
-      "children": [{ "type": "text", "value": "Welcome" }]
+      "children": [
+        {
+          "type": "text",
+          "value": "Welcome"
+        }
+      ]
     },
     {
       "type": "instance",
@@ -83,8 +149,14 @@
       "component": "ws:element",
       "tag": "p",
       "children": [
-        { "type": "text", "value": "Hello " },
-        { "type": "id", "value": "strong" }
+        {
+          "type": "text",
+          "value": "Hello "
+        },
+        {
+          "type": "id",
+          "value": "strong"
+        }
       ]
     },
     {
@@ -92,14 +164,24 @@
       "id": "strong",
       "component": "ws:element",
       "tag": "strong",
-      "children": [{ "type": "text", "value": "world" }]
+      "children": [
+        {
+          "type": "text",
+          "value": "world"
+        }
+      ]
     },
     {
       "type": "instance",
       "id": "link",
       "component": "ws:element",
       "tag": "a",
-      "children": [{ "type": "text", "value": "Donate" }]
+      "children": [
+        {
+          "type": "text",
+          "value": "Donate"
+        }
+      ]
     },
     {
       "type": "instance",
@@ -111,13 +193,23 @@
       "type": "instance",
       "id": "box",
       "component": "Box",
-      "children": [{ "type": "text", "value": "Legacy box" }]
+      "children": [
+        {
+          "type": "text",
+          "value": "Legacy box"
+        }
+      ]
     },
     {
       "type": "instance",
       "id": "boundText",
       "component": "Text",
-      "children": [{ "type": "expression", "value": "$ws$dataSource$pageVar" }]
+      "children": [
+        {
+          "type": "expression",
+          "value": "$ws$dataSource$pageVar"
+        }
+      ]
     },
     {
       "type": "instance",
@@ -141,7 +233,12 @@
       "type": "instance",
       "id": "collection",
       "component": "ws:collection",
-      "children": [{ "type": "id", "value": "collectionText" }]
+      "children": [
+        {
+          "type": "id",
+          "value": "collectionText"
+        }
+      ]
     },
     {
       "type": "instance",
@@ -149,7 +246,10 @@
       "component": "ws:element",
       "tag": "span",
       "children": [
-        { "type": "expression", "value": "$ws$dataSource$collectionItem" }
+        {
+          "type": "expression",
+          "value": "$ws$dataSource$collectionItem"
+        }
       ]
     },
     {
@@ -157,21 +257,36 @@
       "id": "scoped",
       "component": "ws:element",
       "tag": "div",
-      "children": [{ "type": "text", "value": "Scoped" }]
+      "children": [
+        {
+          "type": "text",
+          "value": "Scoped"
+        }
+      ]
     },
     {
       "type": "instance",
       "id": "aboutBody",
       "component": "ws:element",
       "tag": "body",
-      "children": [{ "type": "id", "value": "aboutText" }]
+      "children": [
+        {
+          "type": "id",
+          "value": "aboutText"
+        }
+      ]
     },
     {
       "type": "instance",
       "id": "aboutText",
       "component": "ws:element",
       "tag": "p",
-      "children": [{ "type": "text", "value": "About text" }]
+      "children": [
+        {
+          "type": "text",
+          "value": "About text"
+        }
+      ]
     }
   ],
   "props": [
@@ -238,14 +353,20 @@
       "type": "variable",
       "name": "greeting",
       "scopeInstanceId": "homeBody",
-      "value": { "type": "string", "value": "Hello from a variable" }
+      "value": {
+        "type": "string",
+        "value": "Hello from a variable"
+      }
     },
     {
       "id": "scopedVar",
       "type": "variable",
       "name": "scoped",
       "scopeInstanceId": "scoped",
-      "value": { "type": "string", "value": "scoped" }
+      "value": {
+        "type": "string",
+        "value": "scoped"
+      }
     },
     {
       "id": "collectionItem",
@@ -278,30 +399,51 @@
     }
   ],
   "styleSources": [
-    { "type": "token", "id": "brandToken", "name": "brand" },
-    { "type": "local", "id": "sectionLocal" }
+    {
+      "type": "token",
+      "id": "brandToken",
+      "name": "brand"
+    },
+    {
+      "type": "local",
+      "id": "sectionLocal"
+    }
   ],
   "styleSourceSelections": [
-    { "instanceId": "section", "values": ["brandToken", "sectionLocal"] }
+    {
+      "instanceId": "section",
+      "values": ["brandToken", "sectionLocal"]
+    }
   ],
   "styles": [
     {
       "styleSourceId": "brandToken",
       "breakpointId": "base",
       "property": "color",
-      "value": { "type": "keyword", "value": "navy" }
+      "value": {
+        "type": "keyword",
+        "value": "navy"
+      }
     },
     {
       "styleSourceId": "brandToken",
       "breakpointId": "base",
       "property": "fontWeight",
-      "value": { "type": "unit", "unit": "number", "value": 600 }
+      "value": {
+        "type": "unit",
+        "unit": "number",
+        "value": 600
+      }
     },
     {
       "styleSourceId": "sectionLocal",
       "breakpointId": "base",
       "property": "paddingTop",
-      "value": { "type": "unit", "unit": "px", "value": 32 }
+      "value": {
+        "type": "unit",
+        "unit": "px",
+        "value": 32
+      }
     }
   ],
   "assets": [
@@ -311,7 +453,10 @@
       "size": 1000,
       "name": "logo_abc.png",
       "format": "png",
-      "meta": { "width": 640, "height": 480 },
+      "meta": {
+        "width": 640,
+        "height": 480
+      },
       "type": "image",
       "description": "Our logo",
       "createdAt": "2026-11-30T00:00:00.000Z"
@@ -322,8 +467,20 @@
       "size": 1000,
       "name": "inter_abc.woff2",
       "format": "woff2",
-      "meta": { "family": "Inter", "style": "normal", "weight": 400 },
+      "meta": {
+        "family": "Inter",
+        "style": "normal",
+        "weight": 400
+      },
       "type": "font",
+      "createdAt": "2026-11-30T00:00:00.000Z"
+    }
+  ],
+  "assetFolders": [
+    {
+      "id": "folder",
+      "projectId": "fixture-project",
+      "name": "Folder",
       "createdAt": "2026-11-30T00:00:00.000Z"
     }
   ]

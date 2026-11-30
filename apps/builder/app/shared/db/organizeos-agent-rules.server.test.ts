@@ -705,3 +705,31 @@ describe("detailOf and states", () => {
     );
   });
 });
+
+describe("the adversarial review", () => {
+  test("2. br, hr and Image hold no children", () => {
+    for (const instance of [
+      element("br", [{ type: "text", value: "x" }]),
+      element("hr", [{ type: "id", value: "y" }]),
+      component("Image", [{ type: "text", value: "x" }]),
+    ]) {
+      expect(isInsertableInstance(instance)).toBe(false);
+    }
+    expect(isInsertableInstance(element("hr"))).toBe(true);
+  });
+
+  test("10. rel takes known tokens only", () => {
+    expect(
+      attributeValueAllowed(
+        "a",
+        "rel",
+        prop("rel", "string", "noopener nofollow")
+      )
+    ).toBe(true);
+    for (const value of ["evil", "noopener evil", "", "NOOPENER"]) {
+      expect(
+        attributeValueAllowed("a", "rel", prop("rel", "string", value))
+      ).toBe(false);
+    }
+  });
+});

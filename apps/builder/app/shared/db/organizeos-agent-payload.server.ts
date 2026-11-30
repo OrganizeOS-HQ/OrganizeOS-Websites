@@ -40,6 +40,7 @@ import {
   type Page,
   type Pages,
   type Prop,
+  type Props,
   type StyleDecl,
   type StyleSource,
 } from "@webstudio-is/sdk";
@@ -51,7 +52,6 @@ import {
   IMAGE_HOLDER,
   attributeAllowed,
   attributeValueAllowed,
-  classNamesOfTokens,
   definedKeys,
   detailOf,
   holderOf,
@@ -60,6 +60,7 @@ import {
   hrefAllowed,
   isInsertableInstance,
   isStaticExpressionText,
+  AGENT_CHILDLESS_HOLDERS,
   pagePathAllowed,
   textReplaceable,
   tokenNameAllowed,
@@ -182,13 +183,15 @@ const restoreSerializers: Record<
   },
 };
 
+/** Returns the snapshot's six namespaces, parsed: the state the restore makes. */
 const checkRestore = (
   payload: readonly BuilderPatchChange[],
   restoreFrom: AgentSnapshotContent | undefined
-) => {
+): Partial<BuilderState> => {
   if (restoreFrom === undefined || payload.length !== 6) {
     notAllowed("restore");
   }
+  const restored: Record<string, unknown> = {};
   const seen = new Set<string>();
   for (const change of payload) {
     const namespace = change.namespace as WritableNamespace;
@@ -211,12 +214,16 @@ const checkRestore = (
         (value instanceof Map &&
           stored instanceof Map &&
           same([...value.keys()], [...stored.keys()]));
+      // Equal in full, not only once serialized: a key the serializer
+      // would drop must not ride along in the committed value.
       if (
         keysMatch === false ||
-        serialize(value as never) !== serialize(stored as never)
+        serialize(value as never) !== serialize(stored as never) ||
+        same(value, stored) === false
       ) {
         notAllowed("restore");
       }
+      restored[namespace] = stored;
     } catch (error) {
       if (error instanceof Refusal) {
         throw error;
@@ -224,6 +231,7 @@ const checkRestore = (
       notAllowed("restore");
     }
   }
+  return restored as Partial<BuilderState>;
 };
 
 // --- pages (rule 7) ---------------------------------------------------------
@@ -395,7 +403,12 @@ const referenceCounts = (instances: Instances | undefined) => {
   return { counts, parents };
 };
 
-const subtreeHoldsCode = (rootId: string, instances: Instances) => {
+/** Whether any instance of the subtree under rootId matches. */
+const subtreeHas = (
+  rootId: string,
+  instances: Instances,
+  matches: (instance: Instance) => boolean
+) => {
   const stack = [rootId];
   const visited = new Set<string>();
   while (stack.length > 0) {
@@ -408,7 +421,7 @@ const subtreeHoldsCode = (rootId: string, instances: Instances) => {
     if (instance === undefined) {
       continue;
     }
-    if (holdsCode(instance)) {
+    if (matches(instance)) {
       return true;
     }
     for (const child of instance.children) {
@@ -418,6 +431,49 @@ const subtreeHoldsCode = (rootId: string, instances: Instances) => {
     }
   }
   return false;
+};
+
+/**
+ * The instances reachable from the page roots, walked depth first with an
+ * explicit stack; a child already on the current path is a cycle.
+ */
+const reachableFromRoots = (instances: Instances, roots: Iterable<string>) => {
+  const reachable = new Set<string>();
+  const onPath = new Set<string>();
+  for (const root of roots) {
+    if (reachable.has(root) || instances.has(root) === false) {
+      continue;
+    }
+    const stack: Array<{ id: string; leaving: boolean }> = [
+      { id: root, leaving: false },
+    ];
+    while (stack.length > 0) {
+      const { id, leaving } = stack.pop()!;
+      if (leaving) {
+        onPath.delete(id);
+        continue;
+      }
+      if (onPath.has(id)) {
+        notAllowed("instances");
+      }
+      if (reachable.has(id)) {
+        continue;
+      }
+      reachable.add(id);
+      onPath.add(id);
+      stack.push({ id, leaving: true });
+      const instance = instances.get(id);
+      for (const child of instance?.children ?? []) {
+        if (child.type === "id") {
+          if (onPath.has(child.value)) {
+            notAllowed("instances");
+          }
+          stack.push({ id: child.value, leaving: false });
+        }
+      }
+    }
+  }
+  return reachable;
 };
 
 const withoutChildren = (instance: Instance) => {
@@ -446,7 +502,11 @@ const checkInstances = ({
   const pageRoots = new Set(
     [...(before.pages?.pages.values() ?? [])].map((page) => page.rootInstanceId)
   );
+  const afterPageRoots = new Set(
+    [...(after.pages?.pages.values() ?? [])].map((page) => page.rootInstanceId)
+  );
   const created = new Set<string>();
+  const removed = new Set<string>();
   const changed: Array<{ before: Instance; after: Instance }> = [];
 
   for (const entry of changedEntries(beforeInstances, afterInstances)) {
@@ -476,6 +536,7 @@ const checkInstances = ({
       if (holdsData(old, before)) {
         refuse("element_holds_data");
       }
+      removed.add(entry.key);
     } else {
       changed.push({ before: old, after: next });
     }
@@ -513,9 +574,41 @@ const checkInstances = ({
     }
   }
 
+  // An element gains a child only where one renders and stays inert: a page
+  // root, or an insertable element that is not void or an image and holds
+  // no code and no data (so nothing lands in an embed, a form, a block, a
+  // collection or bound text).
+  for (const [id, instance] of afterInstances) {
+    const old = beforeInstances.get(id);
+    const oldIds = new Set(
+      (old?.children ?? []).flatMap((child: Instance["children"][number]) =>
+        child.type === "id" ? [child.value] : []
+      )
+    );
+    const gains = instance.children.some(
+      (child: Instance["children"][number]) =>
+        child.type === "id" && oldIds.has(child.value) === false
+    );
+    if (gains === false || afterPageRoots.has(id)) {
+      continue;
+    }
+    if (holdsData(instance, after)) {
+      refuse("element_holds_data");
+    }
+    if (holdsCode(instance)) {
+      refuse("element_holds_code");
+    }
+    if (
+      isInsertableInstance(instance) === false ||
+      AGENT_CHILDLESS_HOLDERS.has(holderOf(instance)!)
+    ) {
+      refuse("element_not_editable");
+    }
+  }
+
   // Every id a child names exists; no existing element gains a second
   // reference or loses its last one while it stays; a moved subtree holds no
-  // code (plan amendment B10).
+  // code (plan amendment B10) and no data.
   const beforeRefs = referenceCounts(beforeInstances);
   const afterRefs = referenceCounts(afterInstances);
   for (const [id] of afterRefs.counts) {
@@ -537,28 +630,93 @@ const checkInstances = ({
     }
     const beforeParents = beforeRefs.parents.get(id) ?? new Set();
     const afterParents = afterRefs.parents.get(id) ?? new Set();
-    if (
-      same([...beforeParents].sort(), [...afterParents].sort()) === false &&
-      subtreeHoldsCode(id, beforeInstances)
-    ) {
-      refuse("element_holds_code");
+    if (same([...beforeParents].sort(), [...afterParents].sort()) === false) {
+      if (subtreeHas(id, beforeInstances, holdsCode)) {
+        refuse("element_holds_code");
+      }
+      if (
+        subtreeHas(id, beforeInstances, (instance) =>
+          holdsData(instance, before)
+        )
+      ) {
+        refuse("element_holds_data");
+      }
     }
   }
-  return created;
+
+  // Everything added hangs off a page, and nothing loops.
+  const reachable = reachableFromRoots(afterInstances, afterPageRoots);
+  for (const id of created) {
+    if (reachable.has(id) === false) {
+      notAllowed("instances");
+    }
+  }
+  return { created, removed };
 };
 
 // --- props (rules 11 and 12) ------------------------------------------------
 
 const PROP_KEYS = ["id", "instanceId", "name", "type", "value", "required"];
 
-const addedTokenNames = (before: BuilderState, after: BuilderState) => {
-  const names: string[] = [];
-  for (const [id, source] of after.styleSources ?? new Map()) {
-    if (source.type === "token" && before.styleSources?.has(id) !== true) {
-      names.push(source.name);
+/**
+ * Under website_duplicate_element: each copy, mapped to the instance it
+ * copies, by walking the source subtree (before) and the one copy root
+ * (after) in step.
+ */
+const duplicateCopies = ({
+  before,
+  after,
+  created,
+  sourceId,
+}: {
+  before: BuilderState;
+  after: BuilderState;
+  created: ReadonlySet<string>;
+  sourceId: string | undefined;
+}) => {
+  const copies = new Map<string, string>();
+  const beforeInstances = before.instances ?? new Map();
+  const afterInstances = after.instances ?? new Map();
+  if (sourceId === undefined || beforeInstances.has(sourceId) === false) {
+    return copies;
+  }
+  const childIds = (instance: Instance | undefined) =>
+    (instance?.children ?? []).flatMap((child) =>
+      child.type === "id" ? [child.value] : []
+    );
+  const createdChildren = new Set(
+    [...created].flatMap((id) => childIds(afterInstances.get(id)))
+  );
+  const roots = [...created].filter((id) => createdChildren.has(id) === false);
+  if (roots.length !== 1) {
+    return copies;
+  }
+  const stack: Array<[string, string]> = [[roots[0], sourceId]];
+  while (stack.length > 0) {
+    const [copyId, originalId] = stack.pop()!;
+    if (copies.has(copyId) || created.has(copyId) === false) {
+      continue;
+    }
+    copies.set(copyId, originalId);
+    const copyChildren = childIds(afterInstances.get(copyId));
+    const originalChildren = childIds(beforeInstances.get(originalId));
+    if (copyChildren.length === originalChildren.length) {
+      copyChildren.forEach((child, index) =>
+        stack.push([child, originalChildren[index]])
+      );
     }
   }
-  return names;
+  return copies;
+};
+
+const propsByInstance = (props: Props | undefined) => {
+  const index = new Map<string, Prop[]>();
+  for (const prop of props?.values() ?? []) {
+    const list = index.get(prop.instanceId) ?? [];
+    list.push(prop);
+    index.set(prop.instanceId, list);
+  }
+  return index;
 };
 
 const checkProps = ({
@@ -566,14 +724,33 @@ const checkProps = ({
   before,
   after,
   imageAssetIds,
+  created,
+  duplicateSourceId,
 }: {
   tool: AgentWriteTool;
   before: BuilderState;
   after: BuilderState;
   imageAssetIds: ReadonlySet<string>;
+  created: ReadonlySet<string>;
+  duplicateSourceId: string | undefined;
 }) => {
   const afterInstances = after.instances ?? new Map();
-  const definedClasses = classNamesOfTokens(addedTokenNames(before, after));
+  const afterByInstance = propsByInstance(after.props);
+  const propOf = (instanceId: string, name: string) =>
+    afterByInstance.get(instanceId)?.filter((prop) => prop.name === name) ?? [];
+  const idValueCounts = new Map<string, number>();
+  for (const prop of after.props?.values() ?? []) {
+    if (prop.name === "id" && typeof prop.value === "string") {
+      idValueCounts.set(prop.value, (idValueCounts.get(prop.value) ?? 0) + 1);
+    }
+  }
+  const copies =
+    tool === "website_duplicate_element"
+      ? duplicateCopies({ before, after, created, sourceId: duplicateSourceId })
+      : new Map<string, string>();
+  const beforeByInstance = propsByInstance(before.props);
+  const linkHolders = new Set<string>();
+
   for (const entry of changedEntries(before.props, after.props)) {
     const old = entry.before;
     const next = entry.after;
@@ -589,6 +766,13 @@ const checkProps = ({
         isInsertableInstance(afterInstances.get(old!.instanceId)!) === false
       ) {
         refuse("element_not_editable");
+      }
+      // an insert writes its own new elements only
+      if (tool === "website_insert_html") {
+        refuse("element_not_editable");
+      }
+      if (old!.name === "rel" || old!.name === "target") {
+        linkHolders.add(old!.instanceId);
       }
       continue;
     }
@@ -612,6 +796,13 @@ const checkProps = ({
     ) {
       refuse("element_not_editable");
     }
+    // an insert writes its own new elements only
+    if (
+      tool === "website_insert_html" &&
+      created.has(next.instanceId) === false
+    ) {
+      refuse("element_not_editable");
+    }
     const holder = holderOf(holderInstance!)!;
     if (attributeAllowed(holder, next.name) === false) {
       if (next.name === "srcset") {
@@ -619,23 +810,30 @@ const checkProps = ({
       }
       refuse("attribute_not_allowed", next.name);
     }
+    // one prop per name: the generator keeps the last of two
+    if (propOf(next.instanceId, next.name).length > 1) {
+      refuse("attribute_not_allowed", next.name);
+    }
     if (next.name === "class") {
       // A class could hook an element into a person's own script or
-      // stylesheet: only an insert sets one, and only to names its own new
-      // tokens define (the fragment filter's rule, plan amendment B10).
-      if (tool !== "website_insert_html") {
+      // stylesheet: no tool writes one. A duplicate may carry the class its
+      // original has, byte for byte.
+      const original = copies.get(next.instanceId);
+      const originalClass =
+        original === undefined
+          ? undefined
+          : beforeByInstance
+              .get(original)
+              ?.find((prop) => prop.name === "class");
+      if (
+        old !== undefined ||
+        originalClass === undefined ||
+        originalClass.type !== next.type ||
+        originalClass.value !== next.value
+      ) {
         refuse("attribute_not_allowed", "class");
       }
-      const names =
-        typeof next.value === "string"
-          ? next.value.split(/\s+/).filter(Boolean)
-          : [];
-      if (
-        names.length === 0 ||
-        names.some((name) => definedClasses.has(name) === false)
-      ) {
-        refuse("attribute_value_not_allowed", "class");
-      }
+      continue;
     }
     if (next.type === "asset") {
       // spec 13.1 and plan amendment B5: an image's source and the three
@@ -650,9 +848,7 @@ const checkProps = ({
         refuse("image_not_found");
       }
       if (next.name !== "src") {
-        const source = [...(after.props?.values() ?? [])].find(
-          (prop) => prop.instanceId === next.instanceId && prop.name === "src"
-        );
+        const [source] = propOf(next.instanceId, "src");
         if (source?.type !== "asset" || source.value !== next.value) {
           refuse("image_source_not_allowed");
         }
@@ -668,26 +864,137 @@ const checkProps = ({
     if (next.name === "href" && hrefAllowed(next.value as string) === false) {
       refuse("link_not_allowed");
     }
+    // an id is unique on the page (a duplicate's copied id included)
+    if (
+      next.name === "id" &&
+      (idValueCounts.get(next.value as string) ?? 0) > 1
+    ) {
+      refuse("attribute_value_not_allowed", "id");
+    }
+    if (next.name === "rel" || next.name === "target") {
+      linkHolders.add(next.instanceId);
+    }
+  }
+
+  // a link that opens a new tab carries noopener
+  for (const instanceId of linkHolders) {
+    const [target] = propOf(instanceId, "target");
+    const [rel] = propOf(instanceId, "rel");
+    if (
+      target?.value === "_blank" &&
+      (typeof rel?.value !== "string" ||
+        rel.value.split(/\s+/).includes("noopener") === false)
+    ) {
+      refuse("attribute_value_not_allowed", "rel");
+    }
   }
 };
 
 // --- styles (rules 13 to 15) ------------------------------------------------
+
+const STYLE_TOOLS: ReadonlySet<AgentWriteTool> = new Set([
+  "website_insert_html",
+  "website_set_styles",
+  "website_duplicate_element",
+  "website_delete_element",
+]);
 
 const checkStyles = ({
   tool,
   before,
   after,
   created,
+  removed,
   styleTargetId,
 }: {
   tool: AgentWriteTool;
   before: BuilderState;
   after: BuilderState;
   created: ReadonlySet<string>;
+  removed: ReadonlySet<string>;
   styleTargetId: string | undefined;
 }) => {
   const beforeSources = before.styleSources ?? new Map<string, StyleSource>();
   const afterSources = after.styleSources ?? new Map<string, StyleSource>();
+  const pageRoots = new Set(
+    [...(before.pages?.pages.values() ?? [])].map((page) => page.rootInstanceId)
+  );
+  const targetIsPageRoot =
+    styleTargetId !== undefined && pageRoots.has(styleTargetId);
+
+  // Default deny: only these tools change styling at all, and a duplicate or
+  // a delete only that of the elements it adds or removes.
+  const changes = {
+    styles: changedEntries(before.styles, after.styles),
+    styleSources: changedEntries(beforeSources, afterSources),
+    styleSourceSelections: changedEntries(
+      before.styleSourceSelections,
+      after.styleSourceSelections
+    ),
+  };
+  if (STYLE_TOOLS.has(tool) === false) {
+    for (const [namespace, entries] of Object.entries(changes)) {
+      if (entries.length > 0) {
+        notAllowed(namespace);
+      }
+    }
+  }
+  if (
+    tool === "website_duplicate_element" ||
+    tool === "website_delete_element"
+  ) {
+    const selectorsOf = (
+      selections: BuilderState["styleSourceSelections"],
+      sourceId: string
+    ) =>
+      [...(selections?.values() ?? [])]
+        .filter((selection) => selection.values.includes(sourceId))
+        .map((selection) => selection.instanceId);
+    for (const entry of changes.styleSourceSelections) {
+      if (
+        created.has(entry.key) === false &&
+        removed.has(entry.key) === false
+      ) {
+        notAllowed("styleSourceSelections");
+      }
+    }
+    for (const entry of changes.styleSources) {
+      const ownSelectors =
+        entry.after !== undefined
+          ? selectorsOf(after.styleSourceSelections, entry.key).every((id) =>
+              created.has(id)
+            )
+          : selectorsOf(before.styleSourceSelections, entry.key).every((id) =>
+              removed.has(id)
+            );
+      if (ownSelectors === false) {
+        notAllowed("styleSources");
+      }
+    }
+    for (const entry of changes.styles) {
+      const sourceId = (entry.after ?? entry.before)!.styleSourceId;
+      const sourceAdded =
+        afterSources.has(sourceId) && beforeSources.has(sourceId) === false;
+      const sourceRemoved =
+        beforeSources.has(sourceId) && afterSources.has(sourceId) === false;
+      if (sourceAdded === false && sourceRemoved === false) {
+        notAllowed("styles");
+      }
+    }
+  }
+  // set_styles never styles an element that holds data or code; a page's
+  // root may be styled, but not its custom properties
+  if (tool === "website_set_styles" && styleTargetId !== undefined) {
+    const target = before.instances?.get(styleTargetId);
+    if (target !== undefined && targetIsPageRoot === false) {
+      if (holdsData(target, before)) {
+        refuse("element_holds_data");
+      }
+      if (holdsCode(target)) {
+        refuse("element_holds_code");
+      }
+    }
+  }
   const tokenNames = new Set(
     [...beforeSources.values()].flatMap((source) =>
       source.type === "token" ? [source.name] : []
@@ -819,7 +1126,14 @@ const checkStyles = ({
     ...(selections.get(styleTargetId ?? "")?.values ?? []),
   ]);
   /** Whose styles these are: an insert writes its own sources, set_styles its target's local one. */
-  const checkOwner = (styleSourceId: string) => {
+  const checkOwner = (styleSourceId: string, property: string) => {
+    if (
+      tool === "website_set_styles" &&
+      targetIsPageRoot &&
+      property.startsWith("--")
+    ) {
+      refuse("style_not_allowed", property);
+    }
     if (tool === "website_insert_html") {
       const old = beforeSources.get(styleSourceId);
       if (old?.type === "local" && afterSources.has(styleSourceId)) {
@@ -842,7 +1156,7 @@ const checkStyles = ({
   for (const entry of changedEntries(before.styles, after.styles)) {
     const next = entry.after as StyleDecl | undefined;
     if (next === undefined) {
-      checkOwner(entry.before!.styleSourceId);
+      checkOwner(entry.before!.styleSourceId, entry.before!.property);
       const source = beforeSources.get(entry.before!.styleSourceId);
       const removable =
         (source?.type === "local" && rootSources.has(source.id) === false) ||
@@ -889,7 +1203,7 @@ const checkStyles = ({
     if (source!.type === "token" && addedTokens.has(source!.id) === false) {
       notAllowed("styles");
     }
-    checkOwner(next.styleSourceId);
+    checkOwner(next.styleSourceId, next.property);
   }
 };
 
@@ -903,6 +1217,7 @@ export const filterAgentPayload = ({
   restoreFrom,
   textTargetId,
   styleTargetId,
+  duplicateSourceId,
 }: {
   tool: AgentWriteTool;
   /** createBuilderRuntimeState(build, assets, assetFolders) */
@@ -915,6 +1230,8 @@ export const filterAgentPayload = ({
   textTargetId?: string;
   /** website_set_styles: the one instance whose own local styles may change. */
   styleTargetId?: string;
+  /** website_duplicate_element: the instance the copy is made from. */
+  duplicateSourceId?: string;
 }): Answer => {
   try {
     if (Array.isArray(payload) === false) {
@@ -946,11 +1263,8 @@ export const filterAgentPayload = ({
 
     // rule 2: the restore exemption, for the restore tool alone
     if (tool === "website_restore_snapshot") {
-      checkRestore(changes, restoreFrom);
-      const { state } = applyBuilderPatchTransactions(before, [
-        { id: "agent-filter", payload: changes },
-      ]);
-      return { ok: true, after: state };
+      const restored = checkRestore(changes, restoreFrom);
+      return { ok: true, after: { ...before, ...restored } };
     }
 
     // rule 3: no root replace outside the restore
@@ -996,7 +1310,7 @@ export const filterAgentPayload = ({
       notAllowed("pages");
     }
     // rules 8 to 10
-    const created = checkInstances({
+    const { created, removed } = checkInstances({
       tool,
       before,
       after,
@@ -1004,9 +1318,16 @@ export const filterAgentPayload = ({
       textTargetId,
     });
     // rules 11 and 12
-    checkProps({ tool, before, after, imageAssetIds });
+    checkProps({
+      tool,
+      before,
+      after,
+      imageAssetIds,
+      created,
+      duplicateSourceId,
+    });
     // rules 13 to 15
-    checkStyles({ tool, before, after, created, styleTargetId });
+    checkStyles({ tool, before, after, created, removed, styleTargetId });
     return { ok: true, after };
   } catch (error) {
     if (error instanceof Refusal) {

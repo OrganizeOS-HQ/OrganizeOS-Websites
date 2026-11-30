@@ -44,13 +44,14 @@ const run = (
     }) as BuilderRuntimeMutation<Record<string, unknown>>
   ).payload;
 
-const filter = (
+const filterAs = (
   payload: BuilderPatchChange[],
   tool: AgentWriteTool = "website_insert_html",
   extra: {
     state?: BuilderState;
     textTargetId?: string;
     styleTargetId?: string;
+    duplicateSourceId?: string;
     restoreFrom?: AgentSnapshotContent;
   } = {}
 ) => {
@@ -62,10 +63,13 @@ const filter = (
     imageAssetIds: fixture.imageAssetIds,
     textTargetId: extra.textTargetId,
     styleTargetId: extra.styleTargetId,
+    duplicateSourceId: extra.duplicateSourceId,
     restoreFrom: extra.restoreFrom,
   });
   return result.ok ? "accepted" : result.refusal;
 };
+
+const filter = filterAs;
 
 const change = (
   namespace: string,
@@ -475,7 +479,7 @@ describe("rules 8 to 10: instances", () => {
       filter([
         change("instances", [
           remove(["section", "children", 4]),
-          add(["scoped", "children", 1], { type: "id", value: "box" }),
+          add(["homeBody", "children", 2], { type: "id", value: "box" }),
         ]),
       ])
     ).toBe("accepted");
@@ -483,7 +487,7 @@ describe("rules 8 to 10: instances", () => {
     expect(
       filter(
         run(state, "instances.move", {
-          moves: [{ instanceId: "heading", parentInstanceId: "scoped" }],
+          moves: [{ instanceId: "heading", parentInstanceId: "homeBody" }],
         }),
         "website_move_element"
       )
@@ -495,7 +499,7 @@ describe("rules 8 to 10: instances", () => {
       filter([
         change("instances", [
           remove(["section", "children", 6]),
-          add(["scoped", "children", 1], { type: "id", value: "embed" }),
+          add(["homeBody", "children", 2], { type: "id", value: "embed" }),
         ]),
       ])
     ).toEqual({ reason: "element_holds_code" });
@@ -505,7 +509,7 @@ describe("rules 8 to 10: instances", () => {
     expect(
       filter([
         change("instances", [
-          add(["scoped", "children", 1], { type: "id", value: "box" }),
+          add(["para", "children", 2], { type: "id", value: "box" }),
         ]),
       ])
     ).toEqual({ reason: "change_not_allowed", detail: "instances" });
@@ -636,6 +640,13 @@ describe("rules 8 to 10: instances", () => {
 });
 
 describe("rules 11 and 12: props", () => {
+  // props of existing elements are set_attributes' to change
+  const filter = (
+    payload: BuilderPatchChange[],
+    _tool?: AgentWriteTool,
+    extra: { state?: BuilderState } = {}
+  ) => filterAs(payload, "website_set_attributes", extra);
+
   const titleProp = (instanceId: string, value = "x") => ({
     id: "newProp",
     instanceId,
@@ -1001,6 +1012,7 @@ describe("whole operations", () => {
         existingTokenNames: new Set(["brand"]),
         breakpoints: fixture.state.breakpoints!,
         imageAssetIds: fixture.imageAssetIds,
+        existingIdValues: new Set(),
       }
     );
     if (prepared.ok === false) {
@@ -1141,33 +1153,56 @@ describe("classes through the payload filter", () => {
     ).toBe("accepted");
   });
 
-  test("an insert's class names must be parts of tokens it adds", () => {
+  test("an insert never writes a class, even one its own tokens define", () => {
     const newElement = change("instances", [
       add(["n1"], div("n1", [{ type: "text", value: "x" }])),
       add(["section", "children", 0], { type: "id", value: "n1" }),
     ]);
+    for (const value of ["hook", "brand", "card active"]) {
+      expect(
+        filter([
+          newElement,
+          change("styleSources", [
+            add(["t1"], { type: "token", id: "t1", name: "card.active" }),
+          ]),
+          change("props", [add(["classProp"], classProp("n1", value))]),
+        ])
+      ).toEqual({ reason: "attribute_not_allowed", detail: "class" });
+    }
+  });
+
+  test("a duplicate carries its original's class byte for byte, and nothing else", () => {
+    const state = withPlainDiv([classProp("heading", "hero big") as Prop]);
+    const payload = run(state, "instances.duplicateAfterItself", {
+      sourceInstanceId: "heading",
+      parentInstanceId: "section",
+    });
     expect(
-      filter([
-        newElement,
-        change("props", [add(["classProp"], classProp("n1", "hook"))]),
-      ])
-    ).toEqual({ reason: "attribute_value_not_allowed", detail: "class" });
-    // an existing token's name is not a definition in this payload
-    expect(
-      filter([
-        newElement,
-        change("props", [add(["classProp"], classProp("n1", "brand"))]),
-      ])
-    ).toEqual({ reason: "attribute_value_not_allowed", detail: "class" });
-    expect(
-      filter([
-        newElement,
-        change("styleSources", [
-          add(["t1"], { type: "token", id: "t1", name: "card.active" }),
-        ]),
-        change("props", [add(["classProp"], classProp("n1", "card active"))]),
-      ])
+      filter(payload, "website_duplicate_element", {
+        state,
+        duplicateSourceId: "heading",
+      })
     ).toBe("accepted");
+    expect(filter(payload, "website_duplicate_element", { state })).toEqual({
+      reason: "attribute_not_allowed",
+      detail: "class",
+    });
+    const altered = structuredClone(payload);
+    for (const entry of altered) {
+      for (const patch of entry.patches) {
+        const value = (patch as { value?: { name?: string; value?: string } })
+          .value;
+        if (value?.name === "class") {
+          value.value = "hero big hook";
+        }
+      }
+    }
+    expect(
+      filter(altered, "website_duplicate_element", {
+        state,
+        duplicateSourceId: "heading",
+      })
+    ).toEqual({ reason: "attribute_not_allowed", detail: "class" });
   });
 });
 
@@ -1320,5 +1355,421 @@ describe("a person's element is not restyled", () => {
         detail: "styleSourceSelections",
       });
     }
+  });
+});
+
+describe("the adversarial review", () => {
+  const moveHeadingInto = (parentId: string, index = 0) => [
+    change("instances", [
+      remove(["section", "children", 0]),
+      add([parentId, "children", index], { type: "id", value: "heading" }),
+    ]),
+  ];
+
+  test("2. no element gains a child where none renders or where code or data lives", () => {
+    const { state } = loadAgentFixture();
+    state.instances!.set("rule", {
+      type: "instance",
+      id: "rule",
+      component: "ws:element",
+      tag: "hr",
+      children: [],
+    });
+    const section = state.instances!.get("section")!;
+    state.instances!.set("section", {
+      ...section,
+      children: [...section.children, { type: "id", value: "rule" }],
+    });
+    const cases: Array<[string, string]> = [
+      ["image", "element_not_editable"],
+      ["rule", "element_not_editable"],
+      ["embed", "element_holds_code"],
+      ["signup", "element_holds_data"],
+      ["resourceForm", "element_holds_data"],
+      ["collection", "element_holds_data"],
+      ["boundText", "element_holds_data"],
+    ];
+    for (const [parentId, reason] of cases) {
+      expect(
+        filter(moveHeadingInto(parentId), "website_move_element", { state })
+      ).toEqual({ reason });
+    }
+    expect(
+      filter(moveHeadingInto("homeBody", 2), "website_move_element", { state })
+    ).toBe("accepted");
+  });
+
+  const styleOn = (
+    instanceId: string,
+    property: string,
+    value: unknown
+  ): BuilderPatchChange[] => [
+    change("styleSources", [add(["l1"], { type: "local", id: "l1" })]),
+    change("styleSourceSelections", [
+      add([instanceId], { instanceId, values: ["l1"] }),
+    ]),
+    change("styles", [
+      add([`l1:base:${property}:`], {
+        styleSourceId: "l1",
+        breakpointId: "base",
+        property,
+        value,
+      }),
+    ]),
+  ];
+
+  test("3. set_styles does not style an element that holds data or code, nor a page root's custom properties", () => {
+    const none = { type: "keyword", value: "none" };
+    const cases: Array<[string, string]> = [
+      ["embed", "element_holds_code"],
+      ["signup", "element_holds_data"],
+      ["resourceForm", "element_holds_data"],
+      ["collection", "element_holds_data"],
+      ["boundText", "element_holds_data"],
+    ];
+    for (const [target, reason] of cases) {
+      expect(
+        filter(styleOn(target, "display", none), "website_set_styles", {
+          styleTargetId: target,
+        })
+      ).toEqual({ reason });
+    }
+    expect(
+      filter(
+        styleOn("homeBody", "--brand-color", { type: "keyword", value: "red" }),
+        "website_set_styles",
+        { styleTargetId: "homeBody" }
+      )
+    ).toEqual({ reason: "style_not_allowed", detail: "--brand-color" });
+    expect(
+      filter(
+        styleOn("homeBody", "backgroundColor", {
+          type: "keyword",
+          value: "white",
+        }),
+        "website_set_styles",
+        { styleTargetId: "homeBody" }
+      )
+    ).toBe("accepted");
+  });
+
+  test("5. no second prop of one name on an element", () => {
+    const { state } = loadAgentFixture();
+    state.props!.set("linkHref", {
+      id: "linkHref",
+      instanceId: "link",
+      name: "href",
+      type: "expression",
+      value: '"https://example.org"',
+    });
+    expect(
+      filter(
+        [
+          change("props", [
+            add(["zz"], {
+              id: "zz",
+              instanceId: "link",
+              name: "href",
+              type: "string",
+              value: "/x",
+            }),
+          ]),
+        ],
+        "website_set_attributes",
+        { state }
+      )
+    ).toEqual({ reason: "attribute_not_allowed", detail: "href" });
+  });
+
+  test("6. styling changes only under the tools that style, and only their own", () => {
+    const style = (sourceId: string, property: string) =>
+      add([`${sourceId}:base:${property}:`], {
+        styleSourceId: sourceId,
+        breakpointId: "base",
+        property,
+        value: { type: "keyword", value: "none" },
+      });
+    const cases: Array<[AgentWriteTool, BuilderPatchChange[], string]> = [
+      [
+        "website_move_element",
+        [change("styles", [style("sectionLocal", "display")])],
+        "styles",
+      ],
+      [
+        "website_delete_element",
+        [change("styles", [remove(["sectionLocal:base:paddingTop:"])])],
+        "styles",
+      ],
+      [
+        "website_set_text",
+        [change("styleSourceSelections", [remove(["section"])])],
+        "styleSourceSelections",
+      ],
+      [
+        "website_set_attributes",
+        [
+          change("styleSourceSelections", [
+            add(["heading"], { instanceId: "heading", values: ["brandToken"] }),
+          ]),
+        ],
+        "styleSourceSelections",
+      ],
+      [
+        "website_update_page",
+        [
+          change("styleSources", [
+            add(["t1"], { type: "token", id: "t1", name: "card" }),
+          ]),
+        ],
+        "styleSources",
+      ],
+      [
+        "website_move_element",
+        [change("styleSources", [remove(["sectionLocal"])])],
+        "styleSources",
+      ],
+    ];
+    for (const [tool, payload, detail] of cases) {
+      expect(filter(payload, tool)).toEqual({
+        reason: "change_not_allowed",
+        detail,
+      });
+    }
+  });
+
+  test("6. an insert adds props to its own new elements only", () => {
+    for (const name of ["title", "class"]) {
+      expect(
+        filter([
+          change("props", [
+            add(["p1"], {
+              id: "p1",
+              instanceId: "heading",
+              name,
+              type: "string",
+              value: "x",
+            }),
+          ]),
+        ])
+      ).toEqual({ reason: "element_not_editable" });
+    }
+  });
+
+  test("6. the real duplicate and delete of a styled element pass", () => {
+    const { state } = loadAgentFixture();
+    state.styleSources!.set("headingLocal", {
+      type: "local",
+      id: "headingLocal",
+    });
+    state.styleSourceSelections!.set("heading", {
+      instanceId: "heading",
+      values: ["brandToken", "headingLocal"],
+    });
+    state.styles!.set("headingLocal:base:color:", {
+      styleSourceId: "headingLocal",
+      breakpointId: "base",
+      property: "color",
+      value: { type: "keyword", value: "red" },
+    });
+    expect(
+      filter(
+        run(state, "instances.duplicateAfterItself", {
+          sourceInstanceId: "heading",
+          parentInstanceId: "section",
+        }),
+        "website_duplicate_element",
+        { state, duplicateSourceId: "heading" }
+      )
+    ).toBe("accepted");
+    expect(
+      filter(
+        run(state, "instances.delete", { instanceIds: ["heading"] }),
+        "website_delete_element",
+        { state }
+      )
+    ).toBe("accepted");
+  });
+
+  test("7. everything added hangs off a page, nothing loops, and moved data stays", () => {
+    // a new div adopting bound text
+    expect(
+      filter(
+        [
+          change("instances", [
+            add(["n1"], div("n1", [{ type: "id", value: "boundText" }])),
+            replace(["section", "children", 5], { type: "id", value: "n1" }),
+          ]),
+        ],
+        "website_move_element"
+      )
+    ).toEqual({ reason: "element_holds_data" });
+    // an orphan
+    expect(filter([change("instances", [add(["n1"], div("n1"))])])).toEqual({
+      reason: "change_not_allowed",
+      detail: "instances",
+    });
+    // a two-node cycle
+    expect(
+      filter([
+        change("instances", [
+          add(["n1"], div("n1", [{ type: "id", value: "n2" }])),
+          add(["n2"], div("n2", [{ type: "id", value: "n1" }])),
+          add(["section", "children", 0], { type: "id", value: "n1" }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+    // a self-reference
+    expect(
+      filter([
+        change("instances", [
+          add(["n1"], div("n1", [{ type: "id", value: "n1" }])),
+          add(["section", "children", 0], { type: "id", value: "n1" }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+  });
+
+  test("8. a restore cannot carry an extra key", () => {
+    const { state } = loadAgentFixture();
+    const restoreFrom: AgentSnapshotContent = {
+      pages: serializePages(state.pages!),
+      instances: serializeData(state.instances!),
+      props: serializeData(state.props!),
+      styles: serializeStyles(state.styles!),
+      styleSources: serializeData(state.styleSources!),
+      styleSourceSelections: serializeStyleSourceSelections(
+        state.styleSourceSelections!
+      ),
+    };
+    const pages = structuredClone(state.pages!) as unknown as Record<
+      string,
+      unknown
+    > & { pages: Map<string, Record<string, unknown>> };
+    pages.evil = "<script>";
+    pages.pages.set("about", {
+      ...pages.pages.get("about")!,
+      evil: "<script>",
+    });
+    const payload = AGENT_WRITABLE_NAMESPACES.map((namespace) =>
+      change(namespace, [
+        replace(
+          [],
+          namespace === "pages" ? pages : structuredClone(state[namespace])
+        ),
+      ])
+    );
+    expect(
+      filter(payload, "website_restore_snapshot", { restoreFrom })
+    ).toEqual({ reason: "change_not_allowed", detail: "restore" });
+  });
+
+  test("9. an id is unique, and a duplicate does not copy one", () => {
+    const idProp = (id: string, instanceId: string, value: string) => ({
+      id,
+      instanceId,
+      name: "id",
+      type: "string",
+      value,
+    });
+    const state = withPlainDiv([idProp("paraId", "para", "intro") as Prop]);
+    expect(
+      filter(
+        [change("props", [add(["hid"], idProp("hid", "heading", "intro"))])],
+        "website_set_attributes",
+        { state }
+      )
+    ).toEqual({ reason: "attribute_value_not_allowed", detail: "id" });
+    expect(
+      filter(
+        [change("props", [add(["hid"], idProp("hid", "heading", "lead"))])],
+        "website_set_attributes",
+        { state }
+      )
+    ).toBe("accepted");
+    // the runtime copies the id; a filter cannot drop it, so it refuses
+    expect(
+      filter(
+        run(state, "instances.duplicateAfterItself", {
+          sourceInstanceId: "para",
+          parentInstanceId: "section",
+        }),
+        "website_duplicate_element",
+        { state, duplicateSourceId: "para" }
+      )
+    ).toEqual({ reason: "attribute_value_not_allowed", detail: "id" });
+  });
+
+  test("10. rel holds known tokens, and a new tab needs noopener", () => {
+    const prop = (id: string, name: string, value: string) =>
+      add([id], { id, instanceId: "link", name, type: "string", value });
+    expect(
+      filter(
+        [change("props", [prop("r", "rel", "evil")])],
+        "website_set_attributes"
+      )
+    ).toEqual({ reason: "attribute_value_not_allowed", detail: "rel" });
+    expect(
+      filter(
+        [change("props", [prop("t", "target", "_blank")])],
+        "website_set_attributes"
+      )
+    ).toEqual({ reason: "attribute_value_not_allowed", detail: "rel" });
+    expect(
+      filter(
+        [
+          change("props", [
+            prop("t", "target", "_blank"),
+            prop("r", "rel", "noopener noreferrer"),
+          ]),
+        ],
+        "website_set_attributes"
+      )
+    ).toBe("accepted");
+  });
+
+  test("11. a delete of 6,000 elements with 24,000 props is judged in well under a second", () => {
+    const { state } = loadAgentFixture();
+    const instances = new Map(state.instances);
+    const props = new Map(state.props);
+    const children: Instance["children"] = [];
+    for (let index = 0; index < 6000; index += 1) {
+      const id = `big${index}`;
+      children.push({ type: "id", value: id });
+      instances.set(id, div(id, [{ type: "text", value: "x" }]));
+      for (const name of ["title", "lang", "role", "dir"]) {
+        props.set(`${id}:${name}`, {
+          id: `${id}:${name}`,
+          instanceId: id,
+          name,
+          type: "string",
+          value: "x",
+        });
+      }
+    }
+    instances.set("big", div("big", children));
+    const section = instances.get("section")!;
+    instances.set("section", {
+      ...section,
+      children: [...section.children, { type: "id", value: "big" }],
+    });
+    const big = { ...state, instances, props };
+    const payload = [
+      change("instances", [
+        remove(["section", "children", section.children.length]),
+        remove(["big"]),
+        ...children.map((child) => remove([child.value as string])),
+      ]),
+      change(
+        "props",
+        [...props.keys()]
+          .filter((key) => key.startsWith("big"))
+          .map((key) => remove([key]))
+      ),
+    ];
+    const started = performance.now();
+    expect(filter(payload, "website_delete_element", { state: big })).toBe(
+      "accepted"
+    );
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });

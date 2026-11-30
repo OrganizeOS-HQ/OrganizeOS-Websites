@@ -451,3 +451,28 @@ test("the function list is exactly the table", () => {
     ].sort()
   );
 });
+
+describe("the adversarial review", () => {
+  test("4. a comment or an unclosed string never passes, in any value", () => {
+    for (const text of [
+      "red /*",
+      "*/ red",
+      "red */ blue",
+      '"abc',
+      "'abc",
+      'rotate(")',
+    ]) {
+      expect(unparsedTextAllowed(text)).toBe(false);
+      expect(styleValueAllowed(unparsed(text))).toBe(false);
+      expect(styleDeclarationAllowed("color", unparsed(text))).toBe(false);
+      expect(styleDeclarationAllowed("--y", unparsed(text))).toBe(false);
+    }
+    expect(
+      styleValueAllowed({
+        type: "fontFamily",
+        value: ["a */ b"],
+      })
+    ).toBe(false);
+    expect(unparsedTextAllowed('"a" "b"')).toBe(true);
+  });
+});

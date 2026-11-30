@@ -332,8 +332,18 @@ export const isInsertableInstance = (instance: Instance): boolean => {
   if (holder !== IMAGE_HOLDER && AGENT_INSERTABLE_TAGS.has(holder) === false) {
     return false;
   }
+  if (AGENT_CHILDLESS_HOLDERS.has(holder) && instance.children.length > 0) {
+    return false;
+  }
   return childrenArePlain(instance);
 };
+
+/** Holders that render no children: void elements, and the Image component. */
+export const AGENT_CHILDLESS_HOLDERS: ReadonlySet<string> = new Set([
+  "br",
+  "hr",
+  IMAGE_HOLDER,
+]);
 
 const tagAttributes = (holder: string) => AGENT_TAG_ATTRIBUTES.get(holder);
 
@@ -357,6 +367,14 @@ const TARGETS: ReadonlySet<string> = new Set([
   "_top",
 ]);
 const LOADING: ReadonlySet<string> = new Set(["lazy", "eager"]);
+const REL_TOKENS: ReadonlySet<string> = new Set([
+  "noopener",
+  "noreferrer",
+  "nofollow",
+  "external",
+  "ugc",
+  "sponsored",
+]);
 const ID_VALUE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/; // plan amendment B10
 const CLASS_NAME = /^-?[A-Za-z_][A-Za-z0-9_-]{0,99}$/;
 
@@ -418,14 +436,16 @@ export const attributeValueAllowed = (
   if (name === "id") {
     return ID_VALUE.test(prop.value as string);
   }
+  if (name === "rel") {
+    const tokens = (prop.value as string).split(/\s+/).filter(Boolean);
+    return tokens.length > 0 && tokens.every((token) => REL_TOKENS.has(token));
+  }
   if (name === "class") {
     const names = (prop.value as string).split(" ").filter(Boolean);
     return names.length > 0 && names.every((name) => CLASS_NAME.test(name));
   }
   return true;
 };
-
-export const classNameAllowed = (name: string) => CLASS_NAME.test(name);
 
 // What the importer names a token: class names joined with "." (a compound
 // selector) and "__" (a nested one). A name outside this grammar is refused,
@@ -434,19 +454,6 @@ const TOKEN_NAME = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/;
 
 export const tokenNameAllowed = (name: string): boolean =>
   typeof name === "string" && name.length <= 64 && TOKEN_NAME.test(name);
-
-/** The class names a set of token names defines: their "." and "__" parts. */
-export const classNamesOfTokens = (names: Iterable<string>) => {
-  const classNames = new Set<string>();
-  for (const name of names) {
-    for (const segment of name.split("__")) {
-      for (const part of segment.split(".")) {
-        classNames.add(part);
-      }
-    }
-  }
-  return classNames;
-};
 
 const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
 const HREF_SCHEMES: ReadonlySet<string> = new Set([
@@ -553,6 +560,47 @@ export const textReplaceable = (instance: Instance): boolean => {
   );
 };
 
+type DataIndex = {
+  dataPropHolders: ReadonlySet<string>;
+  scopes: ReadonlySet<string>;
+};
+
+// One index per props and data sources map, so a check over many instances
+// stays linear (the maps are immutable state, so a cache cannot go stale).
+const dataIndexes = new WeakMap<object, WeakMap<object, DataIndex>>();
+const emptyKey = {};
+
+const dataIndexOf = (state: {
+  props?: Props;
+  dataSources?: DataSources;
+}): DataIndex => {
+  const propsKey = state.props ?? emptyKey;
+  const sourcesKey = state.dataSources ?? emptyKey;
+  let byProps = dataIndexes.get(propsKey);
+  if (byProps === undefined) {
+    byProps = new WeakMap();
+    dataIndexes.set(propsKey, byProps);
+  }
+  let index = byProps.get(sourcesKey);
+  if (index === undefined) {
+    const dataPropHolders = new Set<string>();
+    for (const prop of state.props?.values() ?? []) {
+      if (DATA_PROP_TYPES.has(prop.type)) {
+        dataPropHolders.add(prop.instanceId);
+      }
+    }
+    const scopes = new Set<string>();
+    for (const dataSource of state.dataSources?.values() ?? []) {
+      if (dataSource.scopeInstanceId !== undefined) {
+        scopes.add(dataSource.scopeInstanceId);
+      }
+    }
+    index = { dataPropHolders, scopes };
+    byProps.set(sourcesKey, index);
+  }
+  return index;
+};
+
 /** An element that holds data (decision 13.9-5): only a person removes or changes it. */
 export const holdsData = (
   instance: Instance,
@@ -570,17 +618,10 @@ export const holdsData = (
   if (instance.children.some((child) => child.type === "expression")) {
     return true;
   }
-  for (const prop of state.props?.values() ?? []) {
-    if (prop.instanceId === instance.id && DATA_PROP_TYPES.has(prop.type)) {
-      return true;
-    }
-  }
-  for (const dataSource of state.dataSources?.values() ?? []) {
-    if (dataSource.scopeInstanceId === instance.id) {
-      return true;
-    }
-  }
-  return false;
+  const index = dataIndexOf(state);
+  return (
+    index.dataPropHolders.has(instance.id) || index.scopes.has(instance.id)
+  );
 };
 
 /** Whether this one instance is anything but an inert element (plan amendment B10). */

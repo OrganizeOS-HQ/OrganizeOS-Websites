@@ -13,30 +13,34 @@ import {
   createBuilderStateFromCompactBuild,
   type BuilderState,
 } from "@webstudio-is/project-build/state";
-import type { Asset } from "@webstudio-is/sdk";
+import type { Asset, AssetFolder } from "@webstudio-is/sdk";
 import buildJson from "./organizeos-agent-build.json";
 
 export const fixtureProjectId = "fixture-project";
 export const fixtureVersion = 7;
 
 export const loadAgentFixtureBuild = () => {
-  const { assets, pages, ...rest } = structuredClone(buildJson);
+  const { assets, assetFolders, pages, ...rest } = structuredClone(buildJson);
   const build = {
     ...rest,
     pages: parsePages(JSON.stringify(pages)),
   } as unknown as CompactBuild;
-  return { build, assets: assets as unknown as Asset[] };
+  return {
+    build,
+    assets: assets as unknown as Asset[],
+    assetFolders: assetFolders as unknown as AssetFolder[],
+  };
 };
 
 export const loadAgentFixture = (): {
   state: BuilderState;
   imageAssetIds: ReadonlySet<string>;
 } => {
-  const { build, assets } = loadAgentFixtureBuild();
+  const { build, assets, assetFolders } = loadAgentFixtureBuild();
   const state = createBuilderStateFromCompactBuild({
     ...build,
     assets,
-    assetFolders: [],
+    assetFolders,
   });
   return {
     state,

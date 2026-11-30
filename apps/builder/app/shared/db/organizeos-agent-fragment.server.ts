@@ -30,8 +30,7 @@ import {
   IMAGE_HOLDER,
   attributeAllowed,
   attributeValueAllowed,
-  classNameAllowed,
-  classNamesOfTokens,
+  AGENT_CHILDLESS_HOLDERS,
   definedKeys,
   detailOf,
   holderOf,
@@ -51,10 +50,12 @@ export type AgentFragmentContext = {
   breakpoints: Breakpoints;
   /** This project's assets with type "image". */
   imageAssetIds: ReadonlySet<string>;
+  /** The id attribute values the build's props already hold. */
+  existingIdValues: ReadonlySet<string>;
 };
 
 export type AgentPreparedFragment = {
-  /** With asset:<id> sources rewritten, undefined classes stripped, skippedSelectors removed. */
+  /** With asset:<id> sources rewritten, class props dropped, skippedSelectors removed. */
   fragment: WebstudioFragment;
   rootCount: number;
   elementCount: number;
@@ -158,14 +159,6 @@ const documentOrder = (
   return { ordered, depth: maxDepth };
 };
 
-/** The class names the insert's own rules define: the parts of its token names. */
-const definedClassNames = (fragment: WebstudioFragment) =>
-  classNamesOfTokens(
-    fragment.styleSources.flatMap((source) =>
-      source.type === "token" ? [source.name] : []
-    )
-  );
-
 const checkInstance = (instance: Instance): Answer<undefined> => {
   if (instance.component === "HtmlEmbed" && instance.label === "Script") {
     return refuse("tag_not_allowed", "script");
@@ -195,6 +188,12 @@ const checkInstance = (instance: Instance): Answer<undefined> => {
       instance,
       new Set(["type", "id", "component", "tag", "children"])
     ) === false
+  ) {
+    return refuse("tag_not_allowed", holderOf(instance));
+  }
+  if (
+    AGENT_CHILDLESS_HOLDERS.has(holderOf(instance)!) &&
+    instance.children.length > 0
   ) {
     return refuse("tag_not_allowed", holderOf(instance));
   }
@@ -279,14 +278,21 @@ export const checkAgentFragment = (
     list.push(prop);
     propsByInstance.set(prop.instanceId, list);
   }
-  const definedClasses = definedClassNames(fragment);
   let droppedClassCount = 0;
+  const idValues = new Set(context.existingIdValues);
   const nextProps: Prop[] = [];
   for (const instance of ordered) {
     const holder = holderOf(instance)!;
     const props = propsByInstance.get(instance.id) ?? [];
     let imageAssetId: string | undefined;
+    const names = new Set<string>();
     for (const prop of props) {
+      // one prop per name: the generator keeps the last, which a check of
+      // the first would not have judged
+      if (names.has(prop.name)) {
+        return refuse("attribute_not_allowed", prop.name);
+      }
+      names.add(prop.name);
       if (holder === IMAGE_HOLDER && prop.name === "src") {
         const assetId =
           prop.type === "string" ? parseAssetSource(prop.value) : undefined;
@@ -311,18 +317,14 @@ export const checkAgentFragment = (
           ? refuse("image_source_not_allowed")
           : refuse("attribute_not_allowed", prop.name);
       }
-      if (prop.name === "class" && prop.type === "string") {
-        // Plan amendment B10: a class no rule here defines could hook this
-        // element into a person's own script or stylesheet.
-        const names = prop.value.split(/\s+/).filter(Boolean);
-        const kept = names.filter(
-          (name) => definedClasses.has(name) && classNameAllowed(name)
-        );
-        droppedClassCount += names.length - kept.length;
-        if (kept.length === 0) {
-          continue;
-        }
-        prop.value = kept.join(" ");
+      if (prop.name === "class") {
+        // A class could hook this element into a person's own script or
+        // stylesheet, and styles ride on tokens: no class is ever written.
+        droppedClassCount +=
+          typeof prop.value === "string"
+            ? prop.value.split(/\s+/).filter(Boolean).length
+            : 1;
+        continue;
       }
       if (attributeValueAllowed(holder, prop.name, prop) === false) {
         return refuse("attribute_value_not_allowed", prop.name);
@@ -333,7 +335,34 @@ export const checkAgentFragment = (
       ) {
         return refuse("link_not_allowed");
       }
+      if (prop.name === "id") {
+        // an id is unique on the page: never one the site has, never twice
+        if (idValues.has(prop.value as string)) {
+          return refuse("attribute_value_not_allowed", "id");
+        }
+        idValues.add(prop.value as string);
+      }
       nextProps.push(prop);
+    }
+    const target = props.find((prop) => prop.name === "target");
+    if (target?.value === "_blank") {
+      // a page opened in a new tab never gets a handle on this one
+      const rel = nextProps.find(
+        (prop) => prop.instanceId === instance.id && prop.name === "rel"
+      );
+      if (rel === undefined) {
+        nextProps.push({
+          id: `${instance.id}:rel`,
+          instanceId: instance.id,
+          name: "rel",
+          type: "string",
+          value: "noopener",
+        });
+      } else if (
+        (rel.value as string).split(/\s+/).includes("noopener") === false
+      ) {
+        rel.value = `${rel.value} noopener`;
+      }
     }
     if (imageAssetId !== undefined) {
       // Plan amendment B5: what instances.updateProps does for an image

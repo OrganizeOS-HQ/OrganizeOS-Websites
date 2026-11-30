@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { toValue } from "@webstudio-is/css-engine";
 import type { Breakpoint, WebstudioFragment } from "@webstudio-is/sdk";
 import {
   checkAgentFragment,
@@ -17,6 +18,7 @@ const context: AgentFragmentContext = {
   existingTokenNames: new Set(["brand"]),
   breakpoints,
   imageAssetIds: new Set(["img1"]),
+  existingIdValues: new Set(["taken"]),
 };
 
 const refusal = (html: string, ctx: AgentFragmentContext = context) => {
@@ -214,25 +216,23 @@ describe("attributes", () => {
     ]);
   });
 
-  test("strips class names no rule in the same insert defines, and counts them", () => {
+  test("never writes a class, and counts every name dropped", () => {
     const prepared = accept(
       '<style>.card{padding:8px}</style><div class="card hook other">x</div><p class="lonely">y</p>'
     );
     expect(prepared.fragment.props).toEqual([]);
     expect(prepared.droppedClassCount).toBe(3);
-    const compound = accept(
-      '<style>.a.b{color:red}</style><div class="a b c">x</div>'
-    );
-    expect(compound.fragment.props).toEqual([
-      {
-        id: "0:class",
-        instanceId: "0",
-        name: "class",
-        type: "string",
-        value: "a b",
-      },
-    ]);
-    expect(compound.droppedClassCount).toBe(1);
+    for (const html of [
+      '<style>.a.b{color:red}</style><div class="a b c">x</div>',
+      '<style>.donate-button.zz{color:red}</style><div class="donate-button zz">a</div>',
+      '<style>.sr-only .q{color:red}</style><div class="sr-only"><p class="q">t</p></div>',
+    ]) {
+      const result = accept(html);
+      expect(result.fragment.props.some((prop) => prop.name === "class")).toBe(
+        false
+      );
+      expect(result.tokenCount).toBe(1);
+    }
   });
 });
 
@@ -663,4 +663,131 @@ test("accepts a realistic landing section with class rules and a media query tha
   expect(
     prepared.fragment.props.find((prop) => prop.name === "src")
   ).toMatchObject({ type: "asset", value: "img1" });
+});
+
+describe("the adversarial review", () => {
+  const handBuilt = (
+    instances: WebstudioFragment["instances"],
+    props: WebstudioFragment["props"] = []
+  ): WebstudioFragment => ({
+    children: [{ type: "id", value: instances[0].id }],
+    instances,
+    props,
+    dataSources: [],
+    resources: [],
+    assets: [],
+    breakpoints: [],
+    styleSources: [],
+    styleSourceSelections: [],
+    styles: [],
+  });
+
+  test("2. an hr or an Image holding children is refused", () => {
+    const hr = handBuilt([
+      {
+        type: "instance",
+        id: "a",
+        component: "ws:element",
+        tag: "hr",
+        children: [{ type: "id", value: "b" }],
+      },
+      {
+        type: "instance",
+        id: "b",
+        component: "ws:element",
+        tag: "p",
+        children: [{ type: "text", value: "x" }],
+      },
+    ]);
+    expect(checkAgentFragment(hr, context)).toEqual({
+      ok: false,
+      refusal: { reason: "tag_not_allowed", detail: "hr" },
+    });
+    const image = handBuilt([
+      {
+        type: "instance",
+        id: "a",
+        component: "Image",
+        children: [{ type: "text", value: "x" }],
+      },
+    ]);
+    expect(checkAgentFragment(image, context)).toEqual({
+      ok: false,
+      refusal: { reason: "tag_not_allowed", detail: "Image" },
+    });
+  });
+
+  test("4. nothing that serializes to a comment survives an inline style", () => {
+    for (const html of [
+      '<div style="--y: * / z">x</div>',
+      '<div style="--y: */ z">x</div>',
+      '<div style="color: red /*">x</div>',
+    ]) {
+      const result = prepareAgentFragment(html, context);
+      if (result.ok) {
+        for (const style of result.value.fragment.styles) {
+          expect(toValue(style.value)).not.toMatch(/\/\*|\*\//);
+        }
+      }
+    }
+  });
+
+  test("5. two props of one name on an element are refused", () => {
+    const fragment = handBuilt(
+      [
+        {
+          type: "instance",
+          id: "a",
+          component: "ws:element",
+          tag: "div",
+          children: [],
+        },
+      ],
+      [
+        {
+          id: "p1",
+          instanceId: "a",
+          name: "title",
+          type: "string",
+          value: "x",
+        },
+        {
+          id: "p2",
+          instanceId: "a",
+          name: "title",
+          type: "string",
+          value: "y",
+        },
+      ]
+    );
+    expect(checkAgentFragment(fragment, context)).toEqual({
+      ok: false,
+      refusal: { reason: "attribute_not_allowed", detail: "title" },
+    });
+  });
+
+  test("9. an id the site has, or one used twice, is refused", () => {
+    expect(refusal('<div id="taken">x</div>')).toEqual({
+      reason: "attribute_value_not_allowed",
+      detail: "id",
+    });
+    expect(refusal('<div id="a">x</div><p id="a">y</p>')).toEqual({
+      reason: "attribute_value_not_allowed",
+      detail: "id",
+    });
+  });
+
+  test("10. rel holds known tokens, and a new tab gets noopener", () => {
+    expect(refusal('<a href="/x" rel="evil">x</a>')).toEqual({
+      reason: "attribute_value_not_allowed",
+      detail: "rel",
+    });
+    const relOf = (html: string) =>
+      accept(html).fragment.props.find((prop) => prop.name === "rel")?.value;
+    expect(relOf('<a href="/x" target="_blank">x</a>')).toBe("noopener");
+    expect(relOf('<a href="/x" target="_blank" rel="noreferrer">x</a>')).toBe(
+      "noreferrer noopener"
+    );
+    expect(relOf('<a href="/x" target="_self">x</a>')).toBe(undefined);
+  });
 });
