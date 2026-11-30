@@ -1,0 +1,121 @@
+{
+  "breakpoints.list": {
+    "kind": "read",
+    "readNamespaces": "breakpoints",
+    "writeNamespaces": "",
+    "requiresAssets": false,
+    "inputKeys": "cursor,limit,verbose"
+  },
+  "cssVariables.list": {
+    "kind": "read",
+    "readNamespaces": "styles,styleSources,styleSourceSelections,props",
+    "writeNamespaces": "",
+    "requiresAssets": false,
+    "inputKeys": "cursor,filter,limit,verbose,withUsage"
+  },
+  "designTokens.list": {
+    "kind": "read",
+    "readNamespaces": "styles,styleSources,styleSourceSelections",
+    "writeNamespaces": "",
+    "requiresAssets": false,
+    "inputKeys": "cursor,filter,limit,sort,verbose,withUsage"
+  },
+  "fonts.list": {
+    "kind": "read",
+    "readNamespaces": "assets",
+    "writeNamespaces": "",
+    "requiresAssets": true,
+    "inputKeys": "cursor,includeSystem,limit,verbose"
+  },
+  "instances.delete": {
+    "kind": "mutation",
+    "readNamespaces": "pages,instances,props,dataSources,resources,styles,styleSources,styleSourceSelections",
+    "writeNamespaces": "pages,instances,props,dataSources,resources,styles,styleSources,styleSourceSelections",
+    "requiresAssets": false,
+    "inputKeys": "instanceIds,templateNameConfirmation"
+  },
+  "instances.deleteProps": {
+    "kind": "mutation",
+    "readNamespaces": "instances,props",
+    "writeNamespaces": "props,resources",
+    "requiresAssets": false,
+    "inputKeys": "deletions"
+  },
+  "instances.duplicateAfterItself": {
+    "kind": "mutation",
+    "readNamespaces": "pages,instances,props,dataSources,resources,styleSources,styleSourceSelections,styles,breakpoints,assets",
+    "writeNamespaces": "pages,instances,props,dataSources,resources,styleSources,styleSourceSelections,styles,breakpoints,assets",
+    "requiresAssets": true,
+    "inputKeys": "parentInstanceId,sourceInstanceId"
+  },
+  "instances.insertFragment": {
+    "kind": "mutation",
+    "readNamespaces": "pages,instances,props,dataSources,resources,styleSources,styleSourceSelections,styles,breakpoints,assets",
+    "writeNamespaces": "instances,props,dataSources,resources,styleSources,styleSourceSelections,styles,breakpoints,assets",
+    "requiresAssets": true,
+    "inputKeys": "conflictResolution,contentMode,fragment,insertIndex,mode,parentInstanceId,templateNameConfirmation"
+  },
+  "instances.inspect": {
+    "kind": "read",
+    "readNamespaces": "instances,props,styles,styleSources,styleSourceSelections",
+    "writeNamespaces": "",
+    "requiresAssets": false,
+    "inputKeys": "childDepth,include,instanceId"
+  },
+  "instances.list": {
+    "kind": "read",
+    "readNamespaces": "pages,instances,props",
+    "writeNamespaces": "",
+    "requiresAssets": false,
+    "inputKeys": "component,cursor,labelContains,limit,maxDepth,pageId,pagePath,rootInstanceId,tag,topLevelOnly,verbose"
+  },
+  "instances.move": {
+    "kind": "mutation",
+    "readNamespaces": "pages,instances,props,dataSources,resources",
+    "writeNamespaces": "pages,instances,props,dataSources,resources",
+    "requiresAssets": false,
+    "inputKeys": "moves"
+  },
+  "instances.setTextContent": {
+    "kind": "mutation",
+    "readNamespaces": "instances,props,dataSources",
+    "writeNamespaces": "instances",
+    "requiresAssets": false,
+    "inputKeys": "expressionBindingMode,instanceId,mode,operation,text | instanceId,operation | instanceId,operation,replacements"
+  },
+  "instances.updateProps": {
+    "kind": "mutation",
+    "readNamespaces": "instances,props,dataSources,assets",
+    "writeNamespaces": "props",
+    "requiresAssets": true,
+    "inputKeys": "updates"
+  },
+  "pages.create": {
+    "kind": "mutation",
+    "readNamespaces": "pages,instances,dataSources",
+    "writeNamespaces": "pages,instances",
+    "requiresAssets": false,
+    "inputKeys": "meta,name,parentFolderId,path,title"
+  },
+  "pages.update": {
+    "kind": "mutation",
+    "readNamespaces": "pages,instances,dataSources",
+    "writeNamespaces": "pages",
+    "requiresAssets": false,
+    "inputKeys": "pageId,values"
+  },
+  "styles.deleteDeclarations": {
+    "kind": "mutation",
+    "readNamespaces": "instances,styles,styleSources,styleSourceSelections,breakpoints",
+    "writeNamespaces": "styles",
+    "requiresAssets": false,
+    "inputKeys": "deletions"
+  },
+  "styles.updateDeclarations": {
+    "kind": "mutation",
+    "readNamespaces": "instances,styles,styleSources,styleSourceSelections,breakpoints",
+    "writeNamespaces": "styles,styleSources,styleSourceSelections",
+    "requiresAssets": false,
+    "inputKeys": "updates"
+  }
+}

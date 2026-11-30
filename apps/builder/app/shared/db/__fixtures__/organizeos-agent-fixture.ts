@@ -3,6 +3,11 @@
 // with the project's assets (createBuilderRuntimeState's shape). Each call
 // returns a fresh copy, so a test can change it freely.
 import type { CompactBuild } from "@webstudio-is/project-build";
+import {
+  BuilderRuntimeError,
+  executeBuilderRuntimeOperation,
+  type BuilderRuntimeMutation,
+} from "@webstudio-is/project-build/runtime";
 import { parsePages } from "@webstudio-is/project-build/persistence";
 import {
   createBuilderStateFromCompactBuild,
@@ -39,4 +44,39 @@ export const loadAgentFixture = (): {
       assets.filter((asset) => asset.type === "image").map((asset) => asset.id)
     ),
   };
+};
+
+/** Runs one runtime operation on a fresh fixture, with ids counted from 1. */
+export const runOperationOnFixture = async (
+  id: string,
+  input: unknown
+): Promise<
+  | { kind: "error"; code: string }
+  | {
+      kind: "mutation";
+      mutation: BuilderRuntimeMutation<Record<string, unknown>>;
+      state: BuilderState;
+      imageAssetIds: ReadonlySet<string>;
+    }
+> => {
+  const { state, imageAssetIds } = loadAgentFixture();
+  let next = 0;
+  try {
+    const mutation = (await executeBuilderRuntimeOperation({
+      id,
+      state,
+      input: structuredClone(input),
+      context: {
+        createId: () => `generated${(next += 1)}`,
+        projectId: fixtureProjectId,
+        projectVersion: fixtureVersion,
+      },
+    })) as BuilderRuntimeMutation<Record<string, unknown>>;
+    return { kind: "mutation", mutation, state, imageAssetIds };
+  } catch (error) {
+    return {
+      kind: "error",
+      code: error instanceof BuilderRuntimeError ? error.code : "thrown",
+    };
+  }
 };
