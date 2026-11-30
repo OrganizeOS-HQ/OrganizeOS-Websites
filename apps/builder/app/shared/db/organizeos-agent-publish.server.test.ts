@@ -232,6 +232,10 @@ const acceptedRuns = Object.entries(outcomes as Record<string, string>)
       tool: (tool ?? "website_insert_html") as AgentWriteTool,
       textTargetId:
         tool === undefined ? undefined : mappedOperationTools[id]?.textTargetId,
+      styleTargetId:
+        tool === undefined
+          ? undefined
+          : mappedOperationTools[id]?.styleTargetId,
     };
   });
 
@@ -244,23 +248,27 @@ describe("what an accepted write publishes", () => {
     checkGenerated(withoutPersonCode(loadAgentFixture().state));
   });
 
-  test.each(acceptedRuns)("$key", async ({ id, tool, textTargetId }) => {
-    const ran = await runOperationOnFixture(id, operationInputs[id]);
-    if (ran.kind !== "mutation") {
-      throw new Error(`${id} did not run: ${ran.code}`);
+  test.each(acceptedRuns)(
+    "$key",
+    async ({ id, tool, textTargetId, styleTargetId }) => {
+      const ran = await runOperationOnFixture(id, operationInputs[id]);
+      if (ran.kind !== "mutation") {
+        throw new Error(`${id} did not run: ${ran.code}`);
+      }
+      const filtered = filterAgentPayload({
+        tool,
+        before: ran.state,
+        payload: ran.mutation.payload,
+        imageAssetIds: ran.imageAssetIds,
+        textTargetId,
+        styleTargetId,
+      });
+      if (filtered.ok === false) {
+        throw new Error(`${id} was refused: ${filtered.refusal.reason}`);
+      }
+      checkGenerated(withoutPersonCode(filtered.after));
     }
-    const filtered = filterAgentPayload({
-      tool,
-      before: ran.state,
-      payload: ran.mutation.payload,
-      imageAssetIds: ran.imageAssetIds,
-      textTargetId,
-    });
-    if (filtered.ok === false) {
-      throw new Error(`${id} was refused: ${filtered.refusal.reason}`);
-    }
-    checkGenerated(withoutPersonCode(filtered.after));
-  });
+  );
 
   test("the accepted landing section of the fragment filter's test", async () => {
     const fixture = loadAgentFixture();

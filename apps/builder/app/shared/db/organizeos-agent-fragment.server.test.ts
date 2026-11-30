@@ -363,6 +363,31 @@ describe("styles", () => {
   });
 });
 
+describe("token names", () => {
+  test("refuses a class rule whose token name is outside the grammar", () => {
+    for (const rule of [
+      ".\\7b x{color:red}",
+      ".a\\20 b{color:red}",
+      `.a${"b".repeat(64)}{color:red}`,
+    ]) {
+      expect(refusal(`<style>${rule}</style><p>x</p>`)).toMatchObject({
+        reason: "style_not_allowed",
+      });
+    }
+  });
+
+  test("accepts card, card.title and card__body", () => {
+    const prepared = accept(
+      '<style>.card{color:red}.card.title{color:blue}.card .body{color:green}</style><div class="card title"><p class="body">x</p></div>'
+    );
+    expect(
+      prepared.fragment.styleSources.map((source) =>
+        source.type === "token" ? source.name : ""
+      )
+    ).toEqual(["card", "card.title", "card__body"]);
+  });
+});
+
 describe("limits", () => {
   test("refuses 24,001 bytes", () => {
     // 8,001 three-byte characters: 24,003 bytes in 8,008 characters

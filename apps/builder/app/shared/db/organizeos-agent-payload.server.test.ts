@@ -50,6 +50,7 @@ const filter = (
   extra: {
     state?: BuilderState;
     textTargetId?: string;
+    styleTargetId?: string;
     restoreFrom?: AgentSnapshotContent;
   } = {}
 ) => {
@@ -60,6 +61,7 @@ const filter = (
     payload,
     imageAssetIds: fixture.imageAssetIds,
     textTargetId: extra.textTargetId,
+    styleTargetId: extra.styleTargetId,
     restoreFrom: extra.restoreFrom,
   });
   return result.ok ? "accepted" : result.refusal;
@@ -889,15 +891,16 @@ describe("rules 13 to 15: styles", () => {
     });
   });
 
-  test("accepts a local style on an element, and attaching an existing token", () => {
+  test("accepts a new element with a local style and an existing token attached", () => {
     expect(
       filter([
+        change("instances", [
+          add(["n1"], div("n1", [{ type: "text", value: "x" }])),
+          add(["section", "children", 0], { type: "id", value: "n1" }),
+        ]),
         change("styleSources", [add(["l1"], { type: "local", id: "l1" })]),
         change("styleSourceSelections", [
-          add(["heading"], {
-            instanceId: "heading",
-            values: ["brandToken", "l1"],
-          }),
+          add(["n1"], { instanceId: "n1", values: ["brandToken", "l1"] }),
         ]),
         change("styles", [
           add(["l1:bp767:color:"], {
@@ -1092,5 +1095,230 @@ describe("the restore exemption", () => {
     expect(
       filter(twoPatches, "website_restore_snapshot", { restoreFrom })
     ).toEqual({ reason: "change_not_allowed", detail: "restore" });
+  });
+});
+
+describe("classes through the payload filter", () => {
+  const classProp = (instanceId: string, value: string) => ({
+    id: "classProp",
+    instanceId,
+    name: "class",
+    type: "string",
+    value,
+  });
+
+  test("set_attributes may not add or change a class", () => {
+    expect(
+      filter(
+        [change("props", [add(["classProp"], classProp("heading", "card"))])],
+        "website_set_attributes"
+      )
+    ).toEqual({ reason: "attribute_not_allowed", detail: "class" });
+    for (const tool of [
+      "website_duplicate_element",
+      "website_move_element",
+      "website_set_text",
+    ] as const) {
+      expect(
+        filter(
+          [change("props", [add(["classProp"], classProp("heading", "card"))])],
+          tool
+        )
+      ).toEqual({ reason: "attribute_not_allowed", detail: "class" });
+    }
+  });
+
+  test("set_attributes may remove a class", () => {
+    const state = withPlainDiv([classProp("plain", "card") as Prop]);
+    expect(
+      filter(
+        [change("props", [remove(["classProp"])])],
+        "website_set_attributes",
+        {
+          state,
+        }
+      )
+    ).toBe("accepted");
+  });
+
+  test("an insert's class names must be parts of tokens it adds", () => {
+    const newElement = change("instances", [
+      add(["n1"], div("n1", [{ type: "text", value: "x" }])),
+      add(["section", "children", 0], { type: "id", value: "n1" }),
+    ]);
+    expect(
+      filter([
+        newElement,
+        change("props", [add(["classProp"], classProp("n1", "hook"))]),
+      ])
+    ).toEqual({ reason: "attribute_value_not_allowed", detail: "class" });
+    // an existing token's name is not a definition in this payload
+    expect(
+      filter([
+        newElement,
+        change("props", [add(["classProp"], classProp("n1", "brand"))]),
+      ])
+    ).toEqual({ reason: "attribute_value_not_allowed", detail: "class" });
+    expect(
+      filter([
+        newElement,
+        change("styleSources", [
+          add(["t1"], { type: "token", id: "t1", name: "card.active" }),
+        ]),
+        change("props", [add(["classProp"], classProp("n1", "card active"))]),
+      ])
+    ).toBe("accepted");
+  });
+});
+
+describe("token names", () => {
+  test("a new token's name follows the grammar", () => {
+    for (const name of [
+      "{x",
+      "a b",
+      `a${"b".repeat(64)}`,
+      "1card",
+      "-x",
+      "a<b",
+    ]) {
+      expect(
+        filter([
+          change("styleSources", [
+            add(["t1"], { type: "token", id: "t1", name }),
+          ]),
+        ])
+      ).toMatchObject({ reason: "style_not_allowed" });
+    }
+    for (const name of ["card", "card.title", "card__body", "Card-2_x"]) {
+      expect(
+        filter([
+          change("styleSources", [
+            add(["t1"], { type: "token", id: "t1", name }),
+          ]),
+        ])
+      ).toBe("accepted");
+    }
+  });
+});
+
+describe("a person's element is not restyled", () => {
+  test("an insert does not change an existing element's selection", () => {
+    expect(
+      filter([
+        change("styleSourceSelections", [
+          add(["heading"], { instanceId: "heading", values: ["brandToken"] }),
+        ]),
+      ])
+    ).toEqual({
+      reason: "change_not_allowed",
+      detail: "styleSourceSelections",
+    });
+    expect(
+      filter([
+        change("styleSourceSelections", [
+          replace(["section", "values"], ["sectionLocal"]),
+        ]),
+      ])
+    ).toEqual({
+      reason: "change_not_allowed",
+      detail: "styleSourceSelections",
+    });
+  });
+
+  test("an insert does not change an existing local source's styles", () => {
+    expect(
+      filter([
+        change("styles", [
+          add(["sectionLocal:base:color:"], {
+            styleSourceId: "sectionLocal",
+            breakpointId: "base",
+            property: "color",
+            value: { type: "keyword", value: "red" },
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "styles" });
+    expect(
+      filter([change("styles", [remove(["sectionLocal:base:paddingTop:"])])])
+    ).toEqual({ reason: "change_not_allowed", detail: "styles" });
+  });
+
+  test("set_styles writes the target's own local source only", async () => {
+    const { state } = loadAgentFixture();
+    // the target's first local source: created, selected and styled
+    const first = run(state, "styles.updateDeclarations", {
+      updates: [
+        {
+          instanceId: "heading",
+          property: "color",
+          value: { type: "keyword", value: "red" },
+          createLocalIfMissing: true,
+        },
+      ],
+    });
+    expect(
+      filter(first, "website_set_styles", { styleTargetId: "heading" })
+    ).toBe("accepted");
+    expect(
+      filter(first, "website_set_styles", { styleTargetId: "section" })
+    ).toMatchObject({ reason: "change_not_allowed" });
+    expect(filter(first, "website_set_styles")).toMatchObject({
+      reason: "change_not_allowed",
+    });
+    const existing = run(state, "styles.updateDeclarations", {
+      updates: [
+        {
+          instanceId: "section",
+          property: "color",
+          value: { type: "keyword", value: "red" },
+          createLocalIfMissing: true,
+        },
+      ],
+    });
+    expect(
+      filter(existing, "website_set_styles", { styleTargetId: "section" })
+    ).toBe("accepted");
+    expect(
+      filter(
+        run(state, "styles.deleteDeclarations", {
+          deletions: [{ instanceId: "section", property: "paddingTop" }],
+        }),
+        "website_set_styles",
+        { styleTargetId: "section" }
+      )
+    ).toBe("accepted");
+  });
+
+  test("set_styles does not attach, detach or reorder tokens", () => {
+    expect(
+      filter(
+        [
+          change("styleSourceSelections", [
+            add(["heading"], { instanceId: "heading", values: ["brandToken"] }),
+          ]),
+        ],
+        "website_set_styles",
+        { styleTargetId: "heading" }
+      )
+    ).toEqual({
+      reason: "change_not_allowed",
+      detail: "styleSourceSelections",
+    });
+    for (const values of [["sectionLocal"], ["sectionLocal", "brandToken"]]) {
+      expect(
+        filter(
+          [
+            change("styleSourceSelections", [
+              replace(["section", "values"], values),
+            ]),
+          ],
+          "website_set_styles",
+          { styleTargetId: "section" }
+        )
+      ).toEqual({
+        reason: "change_not_allowed",
+        detail: "styleSourceSelections",
+      });
+    }
   });
 });

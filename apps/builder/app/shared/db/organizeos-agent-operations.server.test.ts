@@ -45,7 +45,8 @@ const mappedOperationIds = [
 const outcomeOf = async (
   id: string,
   tool: AgentWriteTool,
-  textTargetId?: string
+  textTargetId?: string,
+  styleTargetId?: string
 ) => {
   const ran = await runOperationOnFixture(id, operationInputs[id]);
   if (ran.kind === "error") {
@@ -61,6 +62,7 @@ const outcomeOf = async (
     payload: mutation.payload,
     imageAssetIds,
     textTargetId,
+    styleTargetId,
   });
   if (filtered.ok) {
     return "accepted";
@@ -96,12 +98,17 @@ describe("the outcome table", () => {
       ]);
     }
     // plan amendment B9: each mapped mutation under its own tool too
-    for (const [id, { tool, textTargetId }] of Object.entries(
+    for (const [id, { tool, textTargetId, styleTargetId }] of Object.entries(
       mappedOperationTools
     )) {
       entries.push([
         `${id} as ${tool}`,
-        await outcomeOf(id, tool as AgentWriteTool, textTargetId),
+        await outcomeOf(
+          id,
+          tool as AgentWriteTool,
+          textTargetId,
+          styleTargetId
+        ),
       ]);
     }
     expect(entries.length).toBe(builderRuntimeOperations.length + 11);

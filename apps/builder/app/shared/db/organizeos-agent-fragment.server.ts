@@ -31,11 +31,13 @@ import {
   attributeAllowed,
   attributeValueAllowed,
   classNameAllowed,
+  classNamesOfTokens,
   definedKeys,
   detailOf,
   holderOf,
   hrefAllowed,
   parseAssetSource,
+  tokenNameAllowed,
   type AgentRefusal,
 } from "./organizeos-agent-rules.server";
 import { styleDeclarationAllowed } from "./organizeos-agent-styles.server";
@@ -157,19 +159,12 @@ const documentOrder = (
 };
 
 /** The class names the insert's own rules define: the parts of its token names. */
-const definedClassNames = (fragment: WebstudioFragment) => {
-  const names = new Set<string>();
-  for (const source of fragment.styleSources) {
-    if (source.type === "token") {
-      for (const segment of source.name.split("__")) {
-        for (const name of segment.split(".")) {
-          names.add(name);
-        }
-      }
-    }
-  }
-  return names;
-};
+const definedClassNames = (fragment: WebstudioFragment) =>
+  classNamesOfTokens(
+    fragment.styleSources.flatMap((source) =>
+      source.type === "token" ? [source.name] : []
+    )
+  );
 
 const checkInstance = (instance: Instance): Answer<undefined> => {
   if (instance.component === "HtmlEmbed" && instance.label === "Script") {
@@ -389,6 +384,11 @@ export const checkAgentFragment = (
   for (const source of fragment.styleSources) {
     if (source.type !== "token") {
       continue;
+    }
+    // a name outside the importer's grammar: the closest reason is a style
+    // the insert may not write
+    if (tokenNameAllowed(source.name) === false) {
+      return refuse("style_not_allowed", source.name);
     }
     if (context.existingTokenNames.has(source.name)) {
       return refuse("token_exists", source.name);

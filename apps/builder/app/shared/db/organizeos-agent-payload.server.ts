@@ -51,6 +51,7 @@ import {
   IMAGE_HOLDER,
   attributeAllowed,
   attributeValueAllowed,
+  classNamesOfTokens,
   definedKeys,
   detailOf,
   holderOf,
@@ -61,6 +62,7 @@ import {
   isStaticExpressionText,
   pagePathAllowed,
   textReplaceable,
+  tokenNameAllowed,
   type AgentRefusal,
 } from "./organizeos-agent-rules.server";
 import { styleDeclarationAllowed } from "./organizeos-agent-styles.server";
@@ -549,16 +551,29 @@ const checkInstances = ({
 
 const PROP_KEYS = ["id", "instanceId", "name", "type", "value", "required"];
 
+const addedTokenNames = (before: BuilderState, after: BuilderState) => {
+  const names: string[] = [];
+  for (const [id, source] of after.styleSources ?? new Map()) {
+    if (source.type === "token" && before.styleSources?.has(id) !== true) {
+      names.push(source.name);
+    }
+  }
+  return names;
+};
+
 const checkProps = ({
+  tool,
   before,
   after,
   imageAssetIds,
 }: {
+  tool: AgentWriteTool;
   before: BuilderState;
   after: BuilderState;
   imageAssetIds: ReadonlySet<string>;
 }) => {
   const afterInstances = after.instances ?? new Map();
+  const definedClasses = classNamesOfTokens(addedTokenNames(before, after));
   for (const entry of changedEntries(before.props, after.props)) {
     const old = entry.before;
     const next = entry.after;
@@ -604,6 +619,24 @@ const checkProps = ({
       }
       refuse("attribute_not_allowed", next.name);
     }
+    if (next.name === "class") {
+      // A class could hook an element into a person's own script or
+      // stylesheet: only an insert sets one, and only to names its own new
+      // tokens define (the fragment filter's rule, plan amendment B10).
+      if (tool !== "website_insert_html") {
+        refuse("attribute_not_allowed", "class");
+      }
+      const names =
+        typeof next.value === "string"
+          ? next.value.split(/\s+/).filter(Boolean)
+          : [];
+      if (
+        names.length === 0 ||
+        names.some((name) => definedClasses.has(name) === false)
+      ) {
+        refuse("attribute_value_not_allowed", "class");
+      }
+    }
     if (next.type === "asset") {
       // spec 13.1 and plan amendment B5: an image's source and the three
       // props the runtime sets from it name one image of this project
@@ -641,11 +674,17 @@ const checkProps = ({
 // --- styles (rules 13 to 15) ------------------------------------------------
 
 const checkStyles = ({
+  tool,
   before,
   after,
+  created,
+  styleTargetId,
 }: {
+  tool: AgentWriteTool;
   before: BuilderState;
   after: BuilderState;
+  created: ReadonlySet<string>;
+  styleTargetId: string | undefined;
 }) => {
   const beforeSources = before.styleSources ?? new Map<string, StyleSource>();
   const afterSources = after.styleSources ?? new Map<string, StyleSource>();
@@ -686,6 +725,11 @@ const checkStyles = ({
       notAllowed("styleSources");
     }
     const name = (next as { name: string }).name;
+    // a name outside the importer's grammar: the closest reason is a style
+    // the agent may not write
+    if (tokenNameAllowed(name) === false) {
+      refuse("style_not_allowed", name);
+    }
     if (tokenNames.has(name)) {
       refuse("token_exists", name);
     }
@@ -712,6 +756,36 @@ const checkStyles = ({
       refuse("root_style_not_allowed");
     }
     const next = entry.after;
+    // A person's element keeps its styling: an insert selects sources on
+    // its own new elements only; set_styles changes its target alone.
+    if (tool === "website_insert_html") {
+      const removedWithItsElement =
+        next === undefined && after.instances?.has(entry.key) !== true;
+      if (created.has(entry.key) === false && !removedWithItsElement) {
+        notAllowed("styleSourceSelections");
+      }
+    }
+    if (tool === "website_set_styles") {
+      const tokensOf = (values: readonly string[] | undefined) =>
+        (values ?? []).filter(
+          (value) =>
+            (afterSources.get(value) ?? beforeSources.get(value))?.type ===
+            "token"
+        );
+      // the values both sides hold keep their order: a token stays where
+      // it was, above or below the local source
+      const oldValues = entry.before?.values ?? [];
+      const newValues = next?.values ?? [];
+      const kept = (values: readonly string[], other: readonly string[]) =>
+        values.filter((value) => other.includes(value));
+      if (
+        entry.key !== styleTargetId ||
+        same(tokensOf(oldValues), tokensOf(newValues)) === false ||
+        same(kept(oldValues, newValues), kept(newValues, oldValues)) === false
+      ) {
+        notAllowed("styleSourceSelections");
+      }
+    }
     if (next === undefined) {
       continue;
     }
@@ -740,9 +814,35 @@ const checkStyles = ({
 
   // rule 15: declarations
   const rootSources = new Set(selections.get(ROOT_INSTANCE_ID)?.values ?? []);
+  const targetSources = new Set([
+    ...(before.styleSourceSelections?.get(styleTargetId ?? "")?.values ?? []),
+    ...(selections.get(styleTargetId ?? "")?.values ?? []),
+  ]);
+  /** Whose styles these are: an insert writes its own sources, set_styles its target's local one. */
+  const checkOwner = (styleSourceId: string) => {
+    if (tool === "website_insert_html") {
+      const old = beforeSources.get(styleSourceId);
+      if (old?.type === "local" && afterSources.has(styleSourceId)) {
+        notAllowed("styles");
+      }
+    }
+    if (tool === "website_set_styles") {
+      const source =
+        afterSources.get(styleSourceId) ?? beforeSources.get(styleSourceId);
+      if (
+        styleTargetId === undefined ||
+        source?.type !== "local" ||
+        targetSources.has(styleSourceId) === false ||
+        (selectionCount.get(styleSourceId) ?? 0) > 1
+      ) {
+        notAllowed("styles");
+      }
+    }
+  };
   for (const entry of changedEntries(before.styles, after.styles)) {
     const next = entry.after as StyleDecl | undefined;
     if (next === undefined) {
+      checkOwner(entry.before!.styleSourceId);
       const source = beforeSources.get(entry.before!.styleSourceId);
       const removable =
         (source?.type === "local" && rootSources.has(source.id) === false) ||
@@ -789,6 +889,7 @@ const checkStyles = ({
     if (source!.type === "token" && addedTokens.has(source!.id) === false) {
       notAllowed("styles");
     }
+    checkOwner(next.styleSourceId);
   }
 };
 
@@ -801,6 +902,7 @@ export const filterAgentPayload = ({
   imageAssetIds,
   restoreFrom,
   textTargetId,
+  styleTargetId,
 }: {
   tool: AgentWriteTool;
   /** createBuilderRuntimeState(build, assets, assetFolders) */
@@ -811,6 +913,8 @@ export const filterAgentPayload = ({
   restoreFrom?: AgentSnapshotContent;
   /** website_set_text: the one instance whose text may change. */
   textTargetId?: string;
+  /** website_set_styles: the one instance whose own local styles may change. */
+  styleTargetId?: string;
 }): Answer => {
   try {
     if (Array.isArray(payload) === false) {
@@ -892,11 +996,17 @@ export const filterAgentPayload = ({
       notAllowed("pages");
     }
     // rules 8 to 10
-    checkInstances({ tool, before, after, createdRootId, textTargetId });
+    const created = checkInstances({
+      tool,
+      before,
+      after,
+      createdRootId,
+      textTargetId,
+    });
     // rules 11 and 12
-    checkProps({ before, after, imageAssetIds });
+    checkProps({ tool, before, after, imageAssetIds });
     // rules 13 to 15
-    checkStyles({ before, after });
+    checkStyles({ tool, before, after, created, styleTargetId });
     return { ok: true, after };
   } catch (error) {
     if (error instanceof Refusal) {

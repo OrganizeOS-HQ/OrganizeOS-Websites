@@ -427,6 +427,27 @@ export const attributeValueAllowed = (
 
 export const classNameAllowed = (name: string) => CLASS_NAME.test(name);
 
+// What the importer names a token: class names joined with "." (a compound
+// selector) and "__" (a nested one). A name outside this grammar is refused,
+// so no new token carries markup or selector text into the builder.
+const TOKEN_NAME = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/;
+
+export const tokenNameAllowed = (name: string): boolean =>
+  typeof name === "string" && name.length <= 64 && TOKEN_NAME.test(name);
+
+/** The class names a set of token names defines: their "." and "__" parts. */
+export const classNamesOfTokens = (names: Iterable<string>) => {
+  const classNames = new Set<string>();
+  for (const name of names) {
+    for (const segment of name.split("__")) {
+      for (const part of segment.split(".")) {
+        classNames.add(part);
+      }
+    }
+  }
+  return classNames;
+};
+
 const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
 const HREF_SCHEMES: ReadonlySet<string> = new Set([
   "http",

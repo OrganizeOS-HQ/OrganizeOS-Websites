@@ -450,11 +450,12 @@ export const operationInputs: Record<string, unknown> = {
 
 /**
  * The tool each mapped mutation runs under, and its set_text target, so the
- * outcome table also records each under its own tool (plan amendment B9).
+ * outcome table also records each under its own tool (plan amendment B9),
+ * with its set_text or set_styles target.
  */
 export const mappedOperationTools: Record<
   string,
-  { tool: string; textTargetId?: string }
+  { tool: string; textTargetId?: string; styleTargetId?: string }
 > = {
   "pages.create": { tool: "website_create_page" },
   "pages.update": { tool: "website_update_page" },
@@ -465,8 +466,14 @@ export const mappedOperationTools: Record<
   },
   "instances.updateProps": { tool: "website_set_attributes" },
   "instances.deleteProps": { tool: "website_set_attributes" },
-  "styles.updateDeclarations": { tool: "website_set_styles" },
-  "styles.deleteDeclarations": { tool: "website_set_styles" },
+  "styles.updateDeclarations": {
+    tool: "website_set_styles",
+    styleTargetId: "heading",
+  },
+  "styles.deleteDeclarations": {
+    tool: "website_set_styles",
+    styleTargetId: "section",
+  },
   "instances.move": { tool: "website_move_element" },
   "instances.duplicateAfterItself": { tool: "website_duplicate_element" },
   "instances.delete": { tool: "website_delete_element" },
