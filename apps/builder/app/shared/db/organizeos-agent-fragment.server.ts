@@ -1,0 +1,502 @@
+// OrganizeOS fork: the fragment filter of website_insert_html (spec 4.3 as
+// amended by 13.1, 13.2 and 13.4; plan task 4 and amendments B2, B5, B10).
+// An AI model, which a prompt can steer, writes the HTML. Upstream's importer
+// turns it into a fragment; this filter reduces that fragment to inert
+// layout, text and styling, or refuses the whole insert naming the first
+// offending element. It is an allowlist: a component, tag, attribute, prop
+// type, style value or state it does not know is refused. Nothing it accepts
+// can carry code, a data binding, a URL a page loads by itself, or CSS that
+// leaves its declaration.
+import { equalMedia } from "@webstudio-is/css-engine";
+import { generateFragmentFromHtml } from "@webstudio-is/project-build/runtime";
+import {
+  elementComponent,
+  ROOT_INSTANCE_ID,
+  tags,
+  type Breakpoint,
+  type Breakpoints,
+  type Instance,
+  type Prop,
+  type WebstudioFragment,
+} from "@webstudio-is/sdk";
+import {
+  AGENT_HTML_MAX_BYTES,
+  AGENT_IMAGE_ASSET_PROPS,
+  AGENT_INSERTABLE_TAGS,
+  AGENT_MAX_DEPTH,
+  AGENT_MAX_INSTANCES,
+  AGENT_MAX_NEW_TOKENS,
+  AGENT_STYLE_STATES,
+  IMAGE_HOLDER,
+  attributeAllowed,
+  attributeValueAllowed,
+  classNameAllowed,
+  definedKeys,
+  detailOf,
+  holderOf,
+  hrefAllowed,
+  parseAssetSource,
+  type AgentRefusal,
+} from "./organizeos-agent-rules.server";
+import { styleDeclarationAllowed } from "./organizeos-agent-styles.server";
+
+export type AgentFragmentRefusal = AgentRefusal;
+
+export type AgentFragmentContext = {
+  /** The names of the project's design tokens. */
+  existingTokenNames: ReadonlySet<string>;
+  /** The project's breakpoints. */
+  breakpoints: Breakpoints;
+  /** This project's assets with type "image". */
+  imageAssetIds: ReadonlySet<string>;
+};
+
+export type AgentPreparedFragment = {
+  /** With asset:<id> sources rewritten, undefined classes stripped, skippedSelectors removed. */
+  fragment: WebstudioFragment;
+  rootCount: number;
+  elementCount: number;
+  tokenCount: number;
+  droppedCount: number;
+  droppedClassCount: number;
+  skippedSelectorCount: number;
+};
+
+type CheckedFragment = Omit<AgentPreparedFragment, "droppedCount">;
+
+type Answer<Value> =
+  | { ok: true; value: Value }
+  | { ok: false; refusal: AgentFragmentRefusal };
+
+const refuse = (
+  reason: AgentFragmentRefusal["reason"],
+  detail?: string
+): { ok: false; refusal: AgentFragmentRefusal } => {
+  const safeDetail = detail === undefined ? undefined : detailOf(detail);
+  return {
+    ok: false,
+    refusal:
+      safeDetail === undefined ? { reason } : { reason, detail: safeDetail },
+  };
+};
+
+const FRAGMENT_KEYS: ReadonlySet<string> = new Set([
+  "children",
+  "instances",
+  "props",
+  "dataSources",
+  "resources",
+  "assets",
+  "breakpoints",
+  "styleSources",
+  "styleSourceSelections",
+  "styles",
+  "referenceTokenIds",
+  "skippedSelectors",
+]);
+const PROP_KEYS: ReadonlySet<string> = new Set([
+  "id",
+  "instanceId",
+  "name",
+  "type",
+  "value",
+]);
+const STYLE_KEYS: ReadonlySet<string> = new Set([
+  "styleSourceId",
+  "breakpointId",
+  "property",
+  "value",
+  "state",
+  "listed",
+]);
+const PLAIN_PROP_TYPES: ReadonlySet<string> = new Set([
+  "string",
+  "number",
+  "boolean",
+]);
+
+const onlyKeys = (record: object, allowed: ReadonlySet<string>) =>
+  definedKeys(record).every((key) => allowed.has(key));
+
+/** Instances in document order: depth first from the roots, then any not reached. */
+const documentOrder = (
+  roots: Instance["children"],
+  instances: ReadonlyMap<string, Instance>
+): { ordered: Instance[]; depth: number } => {
+  const ordered: Instance[] = [];
+  const visited = new Set<string>();
+  let maxDepth = 0;
+  // An explicit stack, so a deep or cyclic fragment cannot exhaust the call stack.
+  const stack: Array<{ id: string; depth: number }> = [];
+  const pushChildren = (children: Instance["children"], depth: number) => {
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const child = children[index];
+      if (child.type === "id") {
+        stack.push({ id: child.value, depth });
+      }
+    }
+  };
+  pushChildren(roots, 1);
+  while (stack.length > 0) {
+    const { id, depth } = stack.pop()!;
+    const instance = instances.get(id);
+    if (instance === undefined || visited.has(id)) {
+      continue;
+    }
+    visited.add(id);
+    ordered.push(instance);
+    maxDepth = Math.max(maxDepth, depth);
+    pushChildren(instance.children, depth + 1);
+  }
+  for (const instance of instances.values()) {
+    if (visited.has(instance.id) === false) {
+      ordered.push(instance);
+    }
+  }
+  return { ordered, depth: maxDepth };
+};
+
+/** The class names the insert's own rules define: the parts of its token names. */
+const definedClassNames = (fragment: WebstudioFragment) => {
+  const names = new Set<string>();
+  for (const source of fragment.styleSources) {
+    if (source.type === "token") {
+      for (const segment of source.name.split("__")) {
+        for (const name of segment.split(".")) {
+          names.add(name);
+        }
+      }
+    }
+  }
+  return names;
+};
+
+const checkInstance = (instance: Instance): Answer<undefined> => {
+  if (instance.component === "HtmlEmbed" && instance.label === "Script") {
+    return refuse("tag_not_allowed", "script");
+  }
+  if (instance.component === "HtmlEmbed" && instance.label === "Style") {
+    return refuse("style_block_not_allowed");
+  }
+  if (instance.component === elementComponent) {
+    if (
+      typeof instance.tag !== "string" ||
+      AGENT_INSERTABLE_TAGS.has(instance.tag) === false
+    ) {
+      return refuse("tag_not_allowed", instance.tag);
+    }
+  } else if (instance.component === IMAGE_HOLDER) {
+    if (instance.tag !== undefined) {
+      return refuse("tag_not_allowed", IMAGE_HOLDER);
+    }
+  } else {
+    return refuse("tag_not_allowed", instance.component);
+  }
+  if (
+    instance.label !== undefined ||
+    instance.name !== undefined ||
+    instance.type !== "instance" ||
+    onlyKeys(
+      instance,
+      new Set(["type", "id", "component", "tag", "children"])
+    ) === false
+  ) {
+    return refuse("tag_not_allowed", holderOf(instance));
+  }
+  return { ok: true, value: undefined };
+};
+
+/**
+ * Checks a fragment (the importer's, or a hand-built one in tests) against
+ * the insert rules and returns the fragment to insert: steps 3 to 10 of plan
+ * task 4, in that order; the first failure answers.
+ */
+export const checkAgentFragment = (
+  input: WebstudioFragment & { skippedSelectors?: string[] },
+  context: AgentFragmentContext
+): Answer<CheckedFragment> => {
+  const { skippedSelectors = [], ...rest } = structuredClone(input);
+  const fragment: WebstudioFragment = rest;
+
+  if (onlyKeys(input, FRAGMENT_KEYS) === false) {
+    return refuse("operation_refused");
+  }
+
+  // 3. data: the importer never emits any, so any is a hand-built bypass
+  if (
+    fragment.resources.length > 0 ||
+    fragment.dataSources.length > 0 ||
+    fragment.assets.length > 0 ||
+    (fragment.referenceTokenIds?.length ?? 0) > 0
+  ) {
+    return refuse("data_not_allowed");
+  }
+  delete fragment.referenceTokenIds;
+  const childrenPlain = (children: Instance["children"]) =>
+    Array.isArray(children) &&
+    children.every(
+      (child) =>
+        (child.type === "id" || child.type === "text") &&
+        typeof child.value === "string"
+    );
+  if (
+    childrenPlain(fragment.children) === false ||
+    fragment.instances.some((instance) => !childrenPlain(instance.children)) ||
+    fragment.props.some((prop) => PLAIN_PROP_TYPES.has(prop.type) === false)
+  ) {
+    return refuse("data_not_allowed");
+  }
+
+  // 4. size
+  if (fragment.instances.length > AGENT_MAX_INSTANCES) {
+    return refuse("too_many_elements");
+  }
+  const instances = new Map<string, Instance>();
+  for (const instance of fragment.instances) {
+    if (instances.has(instance.id) || instance.id === ROOT_INSTANCE_ID) {
+      return refuse("operation_refused");
+    }
+    instances.set(instance.id, instance);
+  }
+  const { ordered, depth } = documentOrder(fragment.children, instances);
+  if (depth > AGENT_MAX_DEPTH) {
+    return refuse("too_deep");
+  }
+
+  // 5. instances, in document order
+  for (const instance of ordered) {
+    const checked = checkInstance(instance);
+    if (checked.ok === false) {
+      return checked;
+    }
+  }
+
+  // 6. props, in document order of their instances
+  const propsByInstance = new Map<string, Prop[]>();
+  for (const prop of fragment.props) {
+    if (
+      instances.has(prop.instanceId) === false ||
+      onlyKeys(prop, PROP_KEYS) === false
+    ) {
+      return refuse("operation_refused");
+    }
+    const list = propsByInstance.get(prop.instanceId) ?? [];
+    list.push(prop);
+    propsByInstance.set(prop.instanceId, list);
+  }
+  const definedClasses = definedClassNames(fragment);
+  let droppedClassCount = 0;
+  const nextProps: Prop[] = [];
+  for (const instance of ordered) {
+    const holder = holderOf(instance)!;
+    const props = propsByInstance.get(instance.id) ?? [];
+    let imageAssetId: string | undefined;
+    for (const prop of props) {
+      if (holder === IMAGE_HOLDER && prop.name === "src") {
+        const assetId =
+          prop.type === "string" ? parseAssetSource(prop.value) : undefined;
+        if (assetId === undefined) {
+          return refuse("image_source_not_allowed");
+        }
+        if (context.imageAssetIds.has(assetId) === false) {
+          return refuse("image_not_found");
+        }
+        imageAssetId = assetId;
+        nextProps.push({
+          id: prop.id,
+          instanceId: prop.instanceId,
+          name: "src",
+          type: "asset",
+          value: assetId,
+        });
+        continue;
+      }
+      if (attributeAllowed(holder, prop.name) === false) {
+        return prop.name === "srcset"
+          ? refuse("image_source_not_allowed")
+          : refuse("attribute_not_allowed", prop.name);
+      }
+      if (prop.name === "class" && prop.type === "string") {
+        // Plan amendment B10: a class no rule here defines could hook this
+        // element into a person's own script or stylesheet.
+        const names = prop.value.split(/\s+/).filter(Boolean);
+        const kept = names.filter(
+          (name) => definedClasses.has(name) && classNameAllowed(name)
+        );
+        droppedClassCount += names.length - kept.length;
+        if (kept.length === 0) {
+          continue;
+        }
+        prop.value = kept.join(" ");
+      }
+      if (attributeValueAllowed(holder, prop.name, prop) === false) {
+        return refuse("attribute_value_not_allowed", prop.name);
+      }
+      if (
+        prop.name === "href" &&
+        (prop.type !== "string" || hrefAllowed(prop.value) === false)
+      ) {
+        return refuse("link_not_allowed");
+      }
+      nextProps.push(prop);
+    }
+    if (imageAssetId !== undefined) {
+      // Plan amendment B5: what instances.updateProps does for an image
+      // source, the insert does too.
+      for (const name of AGENT_IMAGE_ASSET_PROPS) {
+        if (props.some((prop) => prop.name === name) === false) {
+          nextProps.push({
+            id: `${instance.id}:${name}`,
+            instanceId: instance.id,
+            name,
+            type: "asset",
+            value: imageAssetId,
+          });
+        }
+      }
+    }
+  }
+  fragment.props = nextProps;
+
+  // 7. no site-wide styles
+  const styleSourceIds = new Set<string>();
+  for (const source of fragment.styleSources) {
+    const shapeAllowed =
+      source.type === "local"
+        ? onlyKeys(source, new Set(["type", "id"]))
+        : source.type === "token" &&
+          typeof source.name === "string" &&
+          onlyKeys(source, new Set(["type", "id", "name"]));
+    if (shapeAllowed === false || styleSourceIds.has(source.id)) {
+      return refuse("operation_refused");
+    }
+    styleSourceIds.add(source.id);
+  }
+  for (const selection of fragment.styleSourceSelections) {
+    if (selection.instanceId === ROOT_INSTANCE_ID) {
+      return refuse("root_style_not_allowed");
+    }
+    if (
+      instances.has(selection.instanceId) === false ||
+      selection.values.some((id) => styleSourceIds.has(id) === false)
+    ) {
+      return refuse("operation_refused");
+    }
+  }
+
+  // 8. new tokens only, at most 30
+  let tokenCount = 0;
+  for (const source of fragment.styleSources) {
+    if (source.type !== "token") {
+      continue;
+    }
+    if (context.existingTokenNames.has(source.name)) {
+      return refuse("token_exists", source.name);
+    }
+    tokenCount += 1;
+  }
+  if (tokenCount > AGENT_MAX_NEW_TOKENS) {
+    return refuse("too_many_tokens");
+  }
+
+  // 9. every media query is one of the site's breakpoints
+  const projectBreakpoints = [...context.breakpoints.values()];
+  const breakpointIds = new Set<string>();
+  for (const breakpoint of fragment.breakpoints) {
+    const matches = projectBreakpoints.some((existing: Breakpoint) =>
+      equalMedia(breakpoint, existing)
+    );
+    if (matches === false) {
+      return refuse("breakpoint_not_found");
+    }
+    breakpointIds.add(breakpoint.id);
+  }
+
+  // 10. every declaration
+  for (const style of fragment.styles) {
+    if (
+      onlyKeys(style, STYLE_KEYS) === false ||
+      styleSourceIds.has(style.styleSourceId) === false ||
+      breakpointIds.has(style.breakpointId) === false
+    ) {
+      return refuse("operation_refused");
+    }
+    if (styleDeclarationAllowed(style.property, style.value) === false) {
+      return refuse("style_not_allowed", style.property);
+    }
+    if (
+      style.state !== undefined &&
+      AGENT_STYLE_STATES.has(style.state) === false
+    ) {
+      return refuse("state_not_allowed");
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      fragment,
+      rootCount: fragment.children.filter((child) => child.type === "id")
+        .length,
+      elementCount: fragment.instances.length,
+      tokenCount,
+      droppedClassCount,
+      skippedSelectorCount: skippedSelectors.length,
+    },
+  };
+};
+
+const knownTags: ReadonlySet<string> = new Set(tags);
+
+/**
+ * Start tags the importer drops silently (link, meta, base, custom
+ * elements), for the result only (spec 13.4). A scan, not the importer's
+ * tree, since the builder does not depend on parse5: approximate, and never
+ * a security decision.
+ */
+const countDroppedTags = (html: string) => {
+  const text = html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
+  let count = 0;
+  for (const match of text.matchAll(/<([A-Za-z][A-Za-z0-9-]*)/g)) {
+    const name = match[1].toLowerCase();
+    if (
+      knownTags.has(name) === false &&
+      name !== "script" &&
+      name !== "style"
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+};
+
+/** website_insert_html: HTML to the fragment to insert, or the first refusal. */
+export const prepareAgentFragment = (
+  html: string,
+  context: AgentFragmentContext
+): Answer<AgentPreparedFragment> => {
+  // 1. size, in bytes of UTF-8 (13.7)
+  if (
+    typeof html !== "string" ||
+    new TextEncoder().encode(html).length > AGENT_HTML_MAX_BYTES
+  ) {
+    return refuse("html_too_large");
+  }
+  // 2. the importer
+  let imported: ReturnType<typeof generateFragmentFromHtml>;
+  try {
+    imported = generateFragmentFromHtml(html);
+  } catch {
+    return refuse("operation_refused");
+  }
+  const checked = checkAgentFragment(imported, context);
+  if (checked.ok === false) {
+    return checked;
+  }
+  return {
+    ok: true,
+    value: { ...checked.value, droppedCount: countDroppedTags(html) },
+  };
+};

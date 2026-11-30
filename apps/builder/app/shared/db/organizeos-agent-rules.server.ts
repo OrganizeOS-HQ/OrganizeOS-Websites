@@ -23,6 +23,52 @@ export const AGENT_MAX_INSTANCES = 400;
 export const AGENT_MAX_DEPTH = 30;
 export const AGENT_MAX_NEW_TOKENS = 30; // decision 13.9-6
 export const AGENT_TEXT_PREVIEW_LENGTH = 80;
+/**
+ * The refusal reasons of the endpoint contract (plan, "Error codes"), with
+ * the two its amendments add: element_holds_code (B10) and
+ * parent_holds_text (B12).
+ */
+export const AGENT_REFUSAL_REASONS = [
+  "html_too_large",
+  "tag_not_allowed",
+  "style_block_not_allowed",
+  "attribute_not_allowed",
+  "attribute_value_not_allowed",
+  "link_not_allowed",
+  "image_source_not_allowed",
+  "image_not_found",
+  "style_not_allowed",
+  "state_not_allowed",
+  "css_not_allowed",
+  "root_style_not_allowed",
+  "token_exists",
+  "too_many_tokens",
+  "breakpoint_not_found",
+  "too_many_elements",
+  "too_deep",
+  "data_not_allowed",
+  "element_not_editable",
+  "element_has_children",
+  "element_holds_data",
+  "element_holds_code",
+  "parent_holds_text",
+  "path_not_allowed",
+  "path_taken",
+  "change_not_allowed",
+  "value_not_saved",
+  "operation_refused",
+  "nothing_to_restore",
+  "draft_changed",
+  "restore_refused",
+] as const;
+export type AgentRefusalReason = (typeof AGENT_REFUSAL_REASONS)[number];
+
+/** A filter's refusal: the reason, and a name when one helps (never a value). */
+export type AgentRefusal = {
+  reason: AgentRefusalReason;
+  detail?: string;
+};
+
 /** No attribute value an agent writes is longer (the contract's set limit). */
 export const AGENT_ATTRIBUTE_MAX_LENGTH = 2000;
 
