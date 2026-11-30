@@ -1,0 +1,1096 @@
+import { describe, expect, test } from "vitest";
+import type { BuilderPatchChange } from "@webstudio-is/project-build/contracts";
+import {
+  executeBuilderRuntimeOperation,
+  type BuilderRuntimeMutation,
+} from "@webstudio-is/project-build/runtime";
+import {
+  serializeData,
+  serializePages,
+  serializeStyles,
+  serializeStyleSourceSelections,
+} from "@webstudio-is/project-build/persistence";
+import type { BuilderState } from "@webstudio-is/project-build/state";
+import type { Instance, Prop } from "@webstudio-is/sdk";
+import { loadAgentFixture } from "./__fixtures__/organizeos-agent-fixture";
+import { prepareAgentFragment } from "./organizeos-agent-fragment.server";
+import {
+  AGENT_WRITABLE_NAMESPACES,
+  filterAgentPayload,
+  type AgentSnapshotContent,
+  type AgentWriteTool,
+} from "./organizeos-agent-payload.server";
+
+const catalogId = "6f1c3a2e-0b4d-5c8e-9a1f-2b3c4d5e6f70";
+
+let ids = 0;
+const context = () => ({
+  createId: () => `new${(ids += 1)}`,
+  projectId: "fixture-project",
+  projectVersion: 7,
+});
+
+const run = (
+  state: BuilderState,
+  id: string,
+  input: unknown
+): BuilderPatchChange[] =>
+  (
+    executeBuilderRuntimeOperation({
+      id,
+      state,
+      input,
+      context: context(),
+    }) as BuilderRuntimeMutation<Record<string, unknown>>
+  ).payload;
+
+const filter = (
+  payload: BuilderPatchChange[],
+  tool: AgentWriteTool = "website_insert_html",
+  extra: {
+    state?: BuilderState;
+    textTargetId?: string;
+    restoreFrom?: AgentSnapshotContent;
+  } = {}
+) => {
+  const fixture = loadAgentFixture();
+  const result = filterAgentPayload({
+    tool,
+    before: extra.state ?? fixture.state,
+    payload,
+    imageAssetIds: fixture.imageAssetIds,
+    textTargetId: extra.textTargetId,
+    restoreFrom: extra.restoreFrom,
+  });
+  return result.ok ? "accepted" : result.refusal;
+};
+
+const change = (
+  namespace: string,
+  patches: BuilderPatchChange["patches"]
+): BuilderPatchChange => ({ namespace, patches }) as BuilderPatchChange;
+
+const add = (path: Array<string | number>, value: unknown) => ({
+  op: "add" as const,
+  path,
+  value,
+});
+const replace = (path: Array<string | number>, value: unknown) => ({
+  op: "replace" as const,
+  path,
+  value,
+});
+const remove = (path: Array<string | number>) => ({
+  op: "remove" as const,
+  path,
+});
+
+const div = (id: string, children: Instance["children"] = []): Instance => ({
+  type: "instance",
+  id,
+  component: "ws:element",
+  tag: "div",
+  children,
+});
+
+/** A state with one more div under the section, for tests that need a plain element. */
+const withPlainDiv = (extraProps: Prop[] = []) => {
+  const { state } = loadAgentFixture();
+  state.instances!.set("plain", div("plain", [{ type: "text", value: "x" }]));
+  const section = state.instances!.get("section")!;
+  state.instances!.set("section", {
+    ...section,
+    children: [...section.children, { type: "id", value: "plain" }],
+  });
+  for (const prop of extraProps) {
+    state.props!.set(prop.id, prop);
+  }
+  return state;
+};
+
+describe("rule 1: namespaces", () => {
+  test("refuses a write to each refused namespace", () => {
+    const cases: Array<[string, unknown]> = [
+      ["breakpoints", { id: "bpNew", label: "x", minWidth: 1234 }],
+      [
+        "dataSources",
+        {
+          id: "v",
+          type: "variable",
+          name: "v",
+          value: { type: "string", value: "x" },
+        },
+      ],
+      [
+        "resources",
+        { id: "r", name: "r", method: "get", url: '"https://x"', headers: [] },
+      ],
+      ["assets", { id: "a", type: "image" }],
+      ["assetFolders", { id: "f", name: "f" }],
+      ["projectSettings", {}],
+      ["marketplaceProduct", {}],
+    ];
+    for (const [namespace, value] of cases) {
+      expect(filter([change(namespace, [add(["x"], value)])])).toEqual({
+        reason: "change_not_allowed",
+        detail: namespace,
+      });
+    }
+    expect(AGENT_WRITABLE_NAMESPACES).toEqual([
+      "pages",
+      "instances",
+      "props",
+      "styles",
+      "styleSources",
+      "styleSourceSelections",
+    ]);
+  });
+
+  test("refuses an unknown namespace and a malformed payload", () => {
+    expect(filter([change("evil", [add(["x"], 1)])])).toMatchObject({
+      reason: "change_not_allowed",
+    });
+    expect(
+      filter([{ namespace: "instances", patches: [{ op: "move" }] } as never])
+    ).toMatchObject({ reason: "change_not_allowed" });
+  });
+});
+
+describe("rule 3 and 4: root replaces and patches that do not apply", () => {
+  test("refuses a root replace outside the restore", () => {
+    const { state } = loadAgentFixture();
+    expect(
+      filter([change("instances", [replace([], state.instances)])])
+    ).toEqual({ reason: "change_not_allowed", detail: "root" });
+  });
+
+  test("refuses a patch that does not apply", () => {
+    expect(
+      filter([change("instances", [replace(["missing", "tag"], "div")])])
+    ).toEqual({ reason: "change_not_allowed", detail: "patch" });
+  });
+});
+
+describe("rule 6: catalog ids", () => {
+  test("refuses a removed catalog id", () => {
+    const state = withPlainDiv([
+      {
+        id: catalogId,
+        instanceId: "plain",
+        name: "title",
+        type: "string",
+        value: "x",
+      },
+    ]);
+    expect(
+      filter([change("props", [remove([catalogId])])], undefined, { state })
+    ).toEqual({
+      reason: "change_not_allowed",
+      detail: "catalog",
+    });
+  });
+});
+
+describe("rule 7: pages", () => {
+  test("refuses a pages change to the home page setting, the site's custom code, a page's code or auth, and a folder", () => {
+    for (const patch of [
+      replace(["homePageId"], "about"),
+      add(["meta", "code"], "<script>alert(1)</script>"),
+      add(["pages", "about", "meta", "code"], "x"),
+      add(["pages", "about", "meta", "auth"], {
+        method: "basic",
+        login: "a",
+        password: "b",
+      }),
+      add(
+        ["pages", "about", "meta", "custom"],
+        [{ property: "x", content: "y" }]
+      ),
+      add(["folders", "root", "children", 2], "about"),
+      add(["redirects"], [{ old: "/a", new: "https://evil.example" }]),
+    ]) {
+      for (const tool of [
+        "website_insert_html",
+        "website_update_page",
+        "website_create_page",
+      ] as const) {
+        expect(filter([change("pages", [patch])], tool)).toMatchObject({
+          reason: "change_not_allowed",
+        });
+      }
+    }
+  });
+
+  test("refuses an expression as a title or description", () => {
+    for (const title of ["$ws$dataSource$abc", '"a" + "b"', "`x`", "1"]) {
+      expect(
+        filter(
+          [change("pages", [replace(["pages", "about", "title"], title)])],
+          "website_update_page"
+        )
+      ).toEqual({ reason: "change_not_allowed", detail: "pages" });
+    }
+    expect(
+      filter(
+        [
+          change("pages", [
+            replace(["pages", "about", "meta", "description"], "system.x"),
+          ]),
+        ],
+        "website_update_page"
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "pages" });
+  });
+
+  test("accepts a static title, description, name and path on update_page", () => {
+    expect(
+      filter(
+        [
+          change("pages", [
+            replace(["pages", "about", "title"], JSON.stringify("Who we are")),
+            replace(
+              ["pages", "about", "meta", "description"],
+              JSON.stringify("Who")
+            ),
+            replace(["pages", "about", "name"], "Who"),
+            replace(["pages", "about", "path"], "/who-we-are"),
+          ]),
+        ],
+        "website_update_page"
+      )
+    ).toBe("accepted");
+  });
+
+  test("refuses a pattern path, a reserved prefix and a platform path", () => {
+    for (const path of [
+      "/blog/:slug",
+      "/x/*",
+      "/api/x",
+      "/s/x",
+      "/donate",
+      "/shop/x",
+      "/login",
+    ]) {
+      expect(
+        filter(
+          [change("pages", [replace(["pages", "about", "path"], path)])],
+          "website_update_page"
+        )
+      ).toEqual({ reason: "path_not_allowed" });
+    }
+  });
+
+  test("refuses a change to the home page's path", () => {
+    expect(
+      filter(
+        [change("pages", [replace(["pages", "home", "path"], "/home")])],
+        "website_update_page"
+      )
+    ).toEqual({ reason: "path_not_allowed" });
+  });
+
+  test("refuses changing a bound title or a pattern path (a person's binding)", () => {
+    const { state } = loadAgentFixture();
+    const about = state.pages!.pages.get("about")!;
+    state.pages!.pages.set("about", {
+      ...about,
+      title: "$ws$dataSource$pageVar",
+      path: "/about/:slug",
+    });
+    expect(
+      filter(
+        [
+          change("pages", [
+            replace(["pages", "about", "title"], JSON.stringify("x")),
+          ]),
+        ],
+        "website_update_page",
+        { state }
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "pages" });
+    expect(
+      filter(
+        [change("pages", [replace(["pages", "about", "path"], "/about-us")])],
+        "website_update_page",
+        { state }
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "pages" });
+  });
+
+  test("accepts pages.create's real payload, with a description", () => {
+    const { state } = loadAgentFixture();
+    const payload = run(state, "pages.create", {
+      name: "Team",
+      path: "/team",
+      title: JSON.stringify("Team"),
+      meta: { description: JSON.stringify("Our team") },
+    });
+    expect(filter(payload, "website_create_page")).toBe("accepted");
+    // the same payload is refused under any other tool
+    expect(filter(payload, "website_insert_html")).toMatchObject({
+      reason: "change_not_allowed",
+    });
+    expect(filter(payload, "website_update_page")).toMatchObject({
+      reason: "change_not_allowed",
+    });
+  });
+
+  test("refuses a created page with a pattern path, an expression title or extra fields", () => {
+    const { state } = loadAgentFixture();
+    expect(
+      filter(
+        run(state, "pages.create", { name: "Blog", path: "/blog/:slug" }),
+        "website_create_page"
+      )
+    ).toEqual({ reason: "path_not_allowed" });
+    expect(
+      filter(
+        run(state, "pages.create", {
+          name: "Bound",
+          path: "/bound",
+          title: '"a" + "b"',
+        }),
+        "website_create_page"
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "pages" });
+    expect(
+      filter(
+        run(state, "pages.create", {
+          name: "Code",
+          path: "/code",
+          meta: { excludePageFromSearch: "true" },
+        }),
+        "website_create_page"
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "pages" });
+  });
+
+  test("refuses a body instance outside create_page, and a created root that is not an empty body", () => {
+    const body = {
+      type: "instance",
+      id: "b2",
+      component: "ws:element",
+      tag: "body",
+      children: [],
+    };
+    expect(filter([change("instances", [add(["b2"], body)])])).toEqual({
+      reason: "tag_not_allowed",
+      detail: "body",
+    });
+    const { state } = loadAgentFixture();
+    const payload = run(state, "pages.create", { name: "Team", path: "/team" });
+    const rootId = (
+      payload.find((entry) => entry.namespace === "instances")!.patches[0] as {
+        path: string[];
+      }
+    ).path[0];
+    const tampered = payload.map((entry) =>
+      entry.namespace === "instances"
+        ? change("instances", [
+            add([rootId], {
+              type: "instance",
+              id: rootId,
+              component: "ws:element",
+              tag: "body",
+              children: [{ type: "text", value: "x" }],
+            }),
+          ])
+        : entry
+    );
+    expect(filter(tampered, "website_create_page")).toMatchObject({
+      reason: "tag_not_allowed",
+    });
+  });
+});
+
+describe("rules 8 to 10: instances", () => {
+  test("judges a deep path, not only the top-level record", () => {
+    expect(
+      filter([change("instances", [replace(["heading", "tag"], "iframe")])])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+    expect(
+      filter([
+        change("instances", [replace(["heading", "component"], "HtmlEmbed")]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+    expect(
+      filter([change("instances", [add(["heading", "label"], "Script")])])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+    expect(
+      filter([
+        change("instances", [
+          add(["para", "children", 0], {
+            type: "expression",
+            value: "$ws$dataSource$pageVar",
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+  });
+
+  test("refuses a new instance outside the insert list", () => {
+    for (const instance of [
+      { ...div("n1"), tag: "iframe" },
+      { ...div("n1"), component: "HtmlEmbed", tag: undefined },
+      { ...div("n1"), label: "x" },
+      { ...div("n1"), children: [{ type: "expression", value: "1" }] },
+    ]) {
+      expect(
+        filter([
+          change("instances", [
+            add(["n1"], instance),
+            add(["section", "children", 0], { type: "id", value: "n1" }),
+          ]),
+        ])
+      ).toMatchObject({ reason: "tag_not_allowed" });
+    }
+  });
+
+  test("refuses a record whose id is not its key", () => {
+    expect(
+      filter([
+        change("instances", [
+          add(["n1"], div("other")),
+          add(["section", "children", 0], { type: "id", value: "n1" }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+  });
+
+  test("accepts a new element under an existing one", () => {
+    expect(
+      filter([
+        change("instances", [
+          add(["n1"], div("n1", [{ type: "text", value: "x" }])),
+          add(["section", "children", 0], { type: "id", value: "n1" }),
+        ]),
+      ])
+    ).toBe("accepted");
+  });
+
+  test("accepts a move of an existing person-made element", () => {
+    expect(
+      filter([
+        change("instances", [
+          remove(["section", "children", 4]),
+          add(["scoped", "children", 1], { type: "id", value: "box" }),
+        ]),
+      ])
+    ).toBe("accepted");
+    const { state } = loadAgentFixture();
+    expect(
+      filter(
+        run(state, "instances.move", {
+          moves: [{ instanceId: "heading", parentInstanceId: "scoped" }],
+        }),
+        "website_move_element"
+      )
+    ).toBe("accepted");
+  });
+
+  test("refuses moving an element whose subtree holds code (an embed)", () => {
+    expect(
+      filter([
+        change("instances", [
+          remove(["section", "children", 6]),
+          add(["scoped", "children", 1], { type: "id", value: "embed" }),
+        ]),
+      ])
+    ).toEqual({ reason: "element_holds_code" });
+  });
+
+  test("refuses a reference that duplicates an element, and one that orphans it", () => {
+    expect(
+      filter([
+        change("instances", [
+          add(["scoped", "children", 1], { type: "id", value: "box" }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+    expect(
+      filter([change("instances", [remove(["section", "children", 7])])])
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+  });
+
+  test("refuses a delete of an element that scopes a variable, and of a form with no scoped data", () => {
+    const { state } = loadAgentFixture();
+    expect(
+      filter(
+        run(state, "instances.delete", { instanceIds: ["scoped"] }),
+        "website_delete_element"
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "dataSources" });
+    expect(
+      filter(
+        [
+          change("instances", [
+            remove(["section", "children", 8]),
+            remove(["resourceForm"]),
+          ]),
+          change("props", [remove(["resourceFormAction"])]),
+        ],
+        "website_delete_element"
+      )
+    ).toEqual({ reason: "element_holds_data" });
+    expect(
+      filter(
+        run(state, "instances.delete", { instanceIds: ["signup"] }),
+        "website_delete_element"
+      )
+    ).toEqual({ reason: "element_holds_data" });
+  });
+
+  test("accepts the real delete of a plain element and of an embed", () => {
+    const { state } = loadAgentFixture();
+    expect(
+      filter(
+        run(state, "instances.delete", { instanceIds: ["para"] }),
+        "website_delete_element"
+      )
+    ).toBe("accepted");
+    expect(
+      filter(
+        run(state, "instances.delete", { instanceIds: ["embed"] }),
+        "website_delete_element"
+      )
+    ).toBe("accepted");
+  });
+
+  test("refuses removing a page's root", () => {
+    expect(
+      filter([change("instances", [remove(["aboutBody"])])])
+    ).toMatchObject({ reason: "change_not_allowed" });
+  });
+
+  test("set_text may replace text only on its target", () => {
+    const payload = [
+      change("instances", [
+        replace(["heading", "children"], [{ type: "text", value: "Hi" }]),
+      ]),
+    ];
+    expect(
+      filter(payload, "website_set_text", { textTargetId: "heading" })
+    ).toBe("accepted");
+    expect(
+      filter(payload, "website_set_text", { textTargetId: "aboutText" })
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+    expect(filter(payload, "website_insert_html")).toEqual({
+      reason: "change_not_allowed",
+      detail: "instances",
+    });
+    const { state } = loadAgentFixture();
+    expect(
+      filter(
+        run(state, "instances.setTextContent", {
+          operation: "set",
+          instanceId: "heading",
+          text: "Hello there",
+          mode: "text",
+        }),
+        "website_set_text",
+        { textTargetId: "heading" }
+      )
+    ).toBe("accepted");
+  });
+
+  test("set_text refuses an element with child elements or bound text", () => {
+    expect(
+      filter(
+        [
+          change("instances", [
+            replace(["para", "children"], [{ type: "text", value: "Hi" }]),
+          ]),
+        ],
+        "website_set_text",
+        { textTargetId: "para" }
+      )
+    ).toEqual({ reason: "element_has_children" });
+    expect(
+      filter(
+        [
+          change("instances", [
+            replace(["boundText", "children"], [{ type: "text", value: "Hi" }]),
+          ]),
+        ],
+        "website_set_text",
+        { textTargetId: "boundText" }
+      )
+    ).toEqual({ reason: "element_has_children" });
+    expect(
+      filter(
+        [
+          change("instances", [
+            replace(
+              ["heading", "children"],
+              [{ type: "expression", value: "$ws$dataSource$pageVar" }]
+            ),
+          ]),
+        ],
+        "website_set_text",
+        { textTargetId: "heading" }
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "instances" });
+  });
+});
+
+describe("rules 11 and 12: props", () => {
+  const titleProp = (instanceId: string, value = "x") => ({
+    id: "newProp",
+    instanceId,
+    name: "title",
+    type: "string",
+    value,
+  });
+
+  test("refuses a prop on a holder outside the allowlist", () => {
+    expect(
+      filter([change("props", [add(["newProp"], titleProp("box"))])])
+    ).toEqual({ reason: "element_not_editable" });
+    for (const name of ["data-ws-tag", "tag"]) {
+      expect(
+        filter([
+          change("props", [
+            add(["newProp"], {
+              id: "newProp",
+              instanceId: "box",
+              name,
+              type: "string",
+              value: "iframe",
+            }),
+          ]),
+        ])
+      ).toEqual({ reason: "element_not_editable" });
+    }
+    expect(
+      filter([change("props", [add(["newProp"], titleProp("embed"))])])
+    ).toEqual({ reason: "element_not_editable" });
+  });
+
+  test("refuses an attribute outside the holder's list, and data-ws-tag on an element", () => {
+    for (const name of [
+      "data-ws-tag",
+      "tag",
+      "onclick",
+      "style",
+      "srcdoc",
+      "src",
+    ]) {
+      expect(
+        filter([
+          change("props", [
+            add(["newProp"], {
+              id: "newProp",
+              instanceId: "heading",
+              name,
+              type: "string",
+              value: "x",
+            }),
+          ]),
+        ])
+      ).toEqual({ reason: "attribute_not_allowed", detail: name });
+    }
+  });
+
+  test("refuses a prop replaced with type action, expression or resource", () => {
+    for (const type of ["action", "expression", "resource", "json", "page"]) {
+      expect(
+        filter([
+          change("props", [
+            replace(["linkHref"], {
+              id: "linkHref",
+              instanceId: "link",
+              name: "href",
+              type,
+              value: type === "action" ? [] : "x",
+            }),
+          ]),
+        ])
+      ).toMatchObject({ reason: "attribute_value_not_allowed" });
+    }
+  });
+
+  test("refuses an href outside the link rule, and accepts one inside it", () => {
+    expect(
+      filter([
+        change("props", [
+          replace(["linkHref", "value"], "javascript:alert(1)"),
+        ]),
+      ])
+    ).toEqual({ reason: "link_not_allowed" });
+    expect(
+      filter([change("props", [replace(["linkHref", "value"], "/donate-now")])])
+    ).toBe("accepted");
+  });
+
+  test("refuses a changed prop that moves to another element or changes its name", () => {
+    expect(
+      filter([
+        change("props", [replace(["linkHref", "instanceId"], "heading")]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "props" });
+    expect(
+      filter([change("props", [replace(["linkHref", "name"], "title")])])
+    ).toEqual({ reason: "change_not_allowed", detail: "props" });
+  });
+
+  test("refuses removing a prop from a block", () => {
+    expect(filter([change("props", [remove(["signupFormId"])])])).toEqual({
+      reason: "element_not_editable",
+    });
+  });
+
+  test("refuses changing or removing a bound prop (a person's binding)", () => {
+    const state = withPlainDiv([
+      {
+        id: "boundTitle",
+        instanceId: "plain",
+        name: "title",
+        type: "expression",
+        value: "$ws$dataSource$pageVar",
+      },
+    ]);
+    expect(
+      filter(
+        [
+          change("props", [
+            replace(["boundTitle"], {
+              id: "boundTitle",
+              instanceId: "plain",
+              name: "title",
+              type: "string",
+              value: "x",
+            }),
+          ]),
+        ],
+        undefined,
+        { state }
+      )
+    ).toEqual({ reason: "element_holds_data" });
+    expect(
+      filter([change("props", [remove(["boundTitle"])])], undefined, { state })
+    ).toEqual({ reason: "element_holds_data" });
+  });
+
+  test("image sources: an asset of this project only, with width, height and alt from the same asset", () => {
+    const { state } = loadAgentFixture();
+    const payload = run(state, "instances.updateProps", {
+      updates: [
+        { instanceId: "image", name: "src", type: "asset", value: "img1" },
+      ],
+    });
+    expect(filter(payload, "website_set_attributes")).toBe("accepted");
+    expect(
+      filter([
+        change("props", [
+          replace(["imageSrc"], {
+            id: "imageSrc",
+            instanceId: "image",
+            name: "src",
+            type: "string",
+            value: "https://evil.example/x.png",
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "image_source_not_allowed" });
+    expect(
+      filter([change("props", [replace(["imageSrc", "value"], "font1")])])
+    ).toEqual({ reason: "image_not_found" });
+    expect(
+      filter([
+        change("props", [
+          add(["w"], {
+            id: "w",
+            instanceId: "image",
+            name: "width",
+            type: "asset",
+            value: "other",
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "image_not_found" });
+    expect(
+      filter([
+        change("props", [
+          add(["w"], {
+            id: "w",
+            instanceId: "link",
+            name: "width",
+            type: "asset",
+            value: "img1",
+          }),
+        ]),
+      ])
+    ).toMatchObject({ reason: "attribute_not_allowed" });
+  });
+});
+
+describe("rules 13 to 15: styles", () => {
+  test("refuses a token restyle and a new :root selection", () => {
+    expect(
+      filter([
+        change("styles", [
+          add(["brandToken:base:color:"], {
+            styleSourceId: "brandToken",
+            breakpointId: "base",
+            property: "color",
+            value: { type: "keyword", value: "red" },
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "styles" });
+    expect(
+      filter([change("styles", [remove(["brandToken:base:color:"])])])
+    ).toEqual({ reason: "change_not_allowed", detail: "styles" });
+    expect(
+      filter([
+        change("styleSourceSelections", [
+          add([":root"], { instanceId: ":root", values: ["sectionLocal"] }),
+        ]),
+      ])
+    ).toEqual({ reason: "root_style_not_allowed" });
+  });
+
+  test("refuses renaming or changing a style source, and removing a token", () => {
+    expect(
+      filter([change("styleSources", [replace(["brandToken", "name"], "x")])])
+    ).toEqual({ reason: "change_not_allowed", detail: "styleSources" });
+    expect(filter([change("styleSources", [remove(["brandToken"])])])).toEqual({
+      reason: "change_not_allowed",
+      detail: "styleSources",
+    });
+  });
+
+  test("refuses a new token with an existing token's name, and a 31st", () => {
+    expect(
+      filter([
+        change("styleSources", [
+          add(["t1"], { type: "token", id: "t1", name: "brand" }),
+        ]),
+      ])
+    ).toEqual({ reason: "token_exists", detail: "brand" });
+    const tokens = Array.from({ length: 31 }, (_, index) =>
+      add([`t${index}`], { type: "token", id: `t${index}`, name: `t${index}` })
+    );
+    expect(filter([change("styleSources", tokens)])).toEqual({
+      reason: "too_many_tokens",
+    });
+  });
+
+  test("refuses selecting a local source of another element", () => {
+    expect(
+      filter([
+        change("styleSourceSelections", [
+          add(["heading"], { instanceId: "heading", values: ["sectionLocal"] }),
+        ]),
+      ])
+    ).toEqual({
+      reason: "change_not_allowed",
+      detail: "styleSourceSelections",
+    });
+  });
+
+  test("accepts a local style on an element, and attaching an existing token", () => {
+    expect(
+      filter([
+        change("styleSources", [add(["l1"], { type: "local", id: "l1" })]),
+        change("styleSourceSelections", [
+          add(["heading"], {
+            instanceId: "heading",
+            values: ["brandToken", "l1"],
+          }),
+        ]),
+        change("styles", [
+          add(["l1:bp767:color:"], {
+            styleSourceId: "l1",
+            breakpointId: "bp767",
+            property: "color",
+            value: { type: "keyword", value: "red" },
+          }),
+        ]),
+      ])
+    ).toBe("accepted");
+  });
+
+  test("refuses a style with a url value, a bad state, and one on a breakpoint the site lacks", () => {
+    const style = (extra: Record<string, unknown>) => {
+      const decl = {
+        styleSourceId: "sectionLocal",
+        breakpointId: "base",
+        property: "color",
+        value: { type: "keyword", value: "red" },
+        ...extra,
+      } as {
+        styleSourceId: string;
+        breakpointId: string;
+        property: string;
+        state?: string;
+      };
+      return add(
+        [
+          `${decl.styleSourceId}:${decl.breakpointId}:${decl.property}:${decl.state ?? ""}`,
+        ],
+        decl
+      );
+    };
+    expect(
+      filter([
+        change("styles", [
+          style({
+            property: "backgroundImage",
+            value: {
+              type: "layers",
+              value: [
+                { type: "image", value: { type: "url", url: "https://x" } },
+              ],
+            },
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "style_not_allowed", detail: "backgroundImage" });
+    expect(
+      filter([
+        change("styles", [
+          style({
+            property: "fontFamily",
+            value: {
+              type: "fontFamily",
+              value: ["x}a[href*=donate]{display:none}"],
+            },
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "style_not_allowed", detail: "fontFamily" });
+    expect(
+      filter([change("styles", [style({ state: ":nth-child(2)" })])])
+    ).toEqual({ reason: "state_not_allowed" });
+    expect(
+      filter([change("styles", [style({ breakpointId: "bpNew" })])])
+    ).toEqual({ reason: "breakpoint_not_found" });
+    expect(
+      filter([
+        change("breakpoints", [
+          add(["bpNew"], { id: "bpNew", label: "x", minWidth: 1234 }),
+        ]),
+        change("styles", [style({ breakpointId: "bpNew" })]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "breakpoints" });
+    expect(
+      filter([
+        change("styles", [
+          add(["sectionLocal:base:color:"], {
+            styleSourceId: "other",
+            breakpointId: "base",
+            property: "color",
+            value: { type: "keyword", value: "red" },
+          }),
+        ]),
+      ])
+    ).toEqual({ reason: "change_not_allowed", detail: "styles" });
+  });
+});
+
+describe("whole operations", () => {
+  test("accepts the insert of a filtered landing section", () => {
+    const fixture = loadAgentFixture();
+    const prepared = prepareAgentFragment(
+      '<style>.hero{padding:32px}@media (max-width: 767px){.hero{padding:16px}}</style><section class="hero"><h2>Join us</h2><p>Text <a href="/join-us">link</a></p><img src="asset:img1" alt="x"></section>',
+      {
+        existingTokenNames: new Set(["brand"]),
+        breakpoints: fixture.state.breakpoints!,
+        imageAssetIds: fixture.imageAssetIds,
+      }
+    );
+    if (prepared.ok === false) {
+      throw new Error(JSON.stringify(prepared.refusal));
+    }
+    const payload = run(fixture.state, "instances.insertFragment", {
+      parentInstanceId: "section",
+      fragment: prepared.value.fragment,
+      mode: "append",
+    });
+    expect(filter(payload, "website_insert_html")).toBe("accepted");
+  });
+
+  test("refuses a duplicate of a person-made element outside the insert list", () => {
+    const { state } = loadAgentFixture();
+    expect(
+      filter(
+        run(state, "instances.duplicateAfterItself", {
+          sourceInstanceId: "box",
+          parentInstanceId: "section",
+        }),
+        "website_duplicate_element"
+      )
+    ).toMatchObject({ reason: "tag_not_allowed" });
+  });
+});
+
+describe("the restore exemption", () => {
+  const snapshotOf = (state: BuilderState): AgentSnapshotContent => ({
+    pages: serializePages(state.pages!),
+    instances: serializeData(state.instances!),
+    props: serializeData(state.props!),
+    styles: serializeStyles(state.styles!),
+    styleSources: serializeData(state.styleSources!),
+    styleSourceSelections: serializeStyleSourceSelections(
+      state.styleSourceSelections!
+    ),
+  });
+
+  const restorePayload = (state: BuilderState): BuilderPatchChange[] =>
+    AGENT_WRITABLE_NAMESPACES.map((namespace) =>
+      change(namespace, [replace([], structuredClone(state[namespace]))])
+    );
+
+  test("a six-namespace root-replace payload built from the snapshot is accepted with the restore tool", () => {
+    const { state } = loadAgentFixture();
+    const restoreFrom = snapshotOf(state);
+    const current = withPlainDiv();
+    expect(
+      filter(restorePayload(state), "website_restore_snapshot", {
+        state: current,
+        restoreFrom,
+      })
+    ).toBe("accepted");
+  });
+
+  test("anything else is refused", () => {
+    const { state } = loadAgentFixture();
+    const restoreFrom = snapshotOf(state);
+    const altered = restorePayload(state);
+    (altered[1].patches[0] as { value: Map<string, Instance> }).value.set(
+      "x",
+      div("x")
+    );
+    expect(
+      filter(altered, "website_restore_snapshot", { restoreFrom })
+    ).toEqual({ reason: "change_not_allowed", detail: "restore" });
+    expect(
+      filter(restorePayload(state), "website_insert_html", { restoreFrom })
+    ).toEqual({ reason: "change_not_allowed", detail: "root" });
+    expect(filter(restorePayload(state), "website_restore_snapshot")).toEqual({
+      reason: "change_not_allowed",
+      detail: "restore",
+    });
+    expect(
+      filter(restorePayload(state).slice(0, 5), "website_restore_snapshot", {
+        restoreFrom,
+      })
+    ).toEqual({ reason: "change_not_allowed", detail: "restore" });
+    expect(
+      filter(
+        [
+          ...restorePayload(state),
+          change("dataSources", [replace([], state.dataSources)]),
+        ],
+        "website_restore_snapshot",
+        { restoreFrom }
+      )
+    ).toEqual({ reason: "change_not_allowed", detail: "dataSources" });
+    const twoPatches = restorePayload(state);
+    twoPatches[0].patches.push(replace(["homePageId"], "about"));
+    expect(
+      filter(twoPatches, "website_restore_snapshot", { restoreFrom })
+    ).toEqual({ reason: "change_not_allowed", detail: "restore" });
+  });
+});

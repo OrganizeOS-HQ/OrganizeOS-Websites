@@ -16,11 +16,6 @@ const importHtml = (html: string) => {
   return generateFragmentFromHtml(html);
 };
 
-const propsOf = (
-  fragment: ReturnType<typeof generateFragmentFromHtml>,
-  instanceId: string
-) => fragment.props.filter((prop) => prop.instanceId === instanceId);
-
 describe("the importer's instances", () => {
   test("a section with a heading, a paragraph and text becomes ws:element instances with text children", () => {
     const fragment = importHtml(

@@ -9,8 +9,12 @@ import {
   unparsedTextAllowed,
 } from "./organizeos-agent-styles.server";
 
-const unparsed = (value: string): StyleValue => ({ type: "unparsed", value });
-const px = (value: number): StyleValue => ({ type: "unit", unit: "px", value });
+const unparsed = (value: string) => ({ type: "unparsed" as const, value });
+const px = (value: number) => ({
+  type: "unit" as const,
+  unit: "px" as const,
+  value,
+});
 
 describe("styleValueAllowed", () => {
   test("accepts the typed values a landing section uses", () => {

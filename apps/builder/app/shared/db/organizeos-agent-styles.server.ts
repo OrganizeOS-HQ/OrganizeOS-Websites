@@ -288,14 +288,14 @@ export const styleDeclarationAllowed = (
   const cssProperty = property.startsWith("--")
     ? property
     : hyphenateProperty(property);
-  let parsedCleanly = true;
+  const parse = { clean: true };
   try {
     const ast = csstree.parse(`a{${cssProperty}:${text}}`, {
       onParseError: () => {
-        parsedCleanly = false;
+        parse.clean = false;
       },
     });
-    if (parsedCleanly === false || ast.type !== "StyleSheet") {
+    if (parse.clean === false || ast.type !== "StyleSheet") {
       return false;
     }
     const rules = ast.children.toArray();
