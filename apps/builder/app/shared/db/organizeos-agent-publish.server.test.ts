@@ -12,7 +12,6 @@
 import { describe, expect, test } from "vitest";
 import { createElement, Fragment } from "react";
 import { renderToString } from "react-dom/server";
-import { transformWithEsbuild } from "vite";
 import * as csstree from "css-tree";
 import { generateWebstudioComponent } from "@webstudio-is/react-sdk";
 import type { BuilderState } from "@webstudio-is/project-build/state";
@@ -257,6 +256,13 @@ const renderPages = async (state: BuilderState) => {
       metas: componentMetas,
       classesMap: css.classes,
     });
+    // Loaded by a computed name: the browser test projects pre-bundle every
+    // test file's static imports, and vite's own Node dependencies do not
+    // bundle for a browser.
+    const viteModule = "vite";
+    const { transformWithEsbuild } = (await import(
+      /* @vite-ignore */ viteModule
+    )) as typeof import("vite");
     const compiled = await transformWithEsbuild(code, "page.tsx", {
       loader: "tsx",
       jsx: "transform",
