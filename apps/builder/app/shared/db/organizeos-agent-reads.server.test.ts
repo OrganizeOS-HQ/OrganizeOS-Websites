@@ -170,6 +170,20 @@ describe("website_read_element", () => {
           name: "onclick",
           type: "string",
           value: "steal()",
+        },
+        {
+          id: "linkRaw",
+          instanceId: "link",
+          name: "dangerouslySetInnerHTML",
+          type: "string",
+          value: "<b>raw</b>",
+        },
+        {
+          id: "linkSrcdoc",
+          instanceId: "link",
+          name: "srcdoc",
+          type: "string",
+          value: "<b>doc</b>",
         }
       );
       row.props = JSON.stringify(props);
@@ -200,6 +214,8 @@ describe("website_read_element", () => {
         attributes: [
           { name: "href", type: "string", value: "https://example.org/donate" },
           { name: "onclick", type: "string" },
+          { name: "dangerouslySetInnerHTML", type: "string" },
+          { name: "srcdoc", type: "string" },
         ],
         styles: [],
         tokens: [],

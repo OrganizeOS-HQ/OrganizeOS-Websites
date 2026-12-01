@@ -187,11 +187,9 @@ const VALUE_COMPONENTS: ReadonlySet<string> = new Set([
   "Text",
   "Heading",
 ]);
-const HIDDEN_NAMES: ReadonlySet<string> = new Set([
-  "code",
-  "srcdoc",
-  "dangerouslySetInnerHTML",
-]);
+const HIDDEN_NAMES: ReadonlySet<string> = new Set(["code", "srcdoc"]);
+// event handlers, and React's raw-HTML prop (any name starting "dangerously")
+const HIDDEN_NAME = /^(on|dangerously)/i;
 
 export type ReadElementResult = {
   element: {
@@ -224,7 +222,7 @@ const attributeValue = (
   if (
     VALUE_COMPONENTS.has(component) === false ||
     HIDDEN_NAMES.has(prop.name) ||
-    /^on/i.test(prop.name)
+    HIDDEN_NAME.test(prop.name)
   ) {
     return;
   }
