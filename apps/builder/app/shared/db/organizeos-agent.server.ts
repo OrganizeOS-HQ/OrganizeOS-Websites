@@ -44,7 +44,8 @@ export type AgentProject = {
   lastPublishedAt: string | null;
 };
 
-const readLiveProjectId = async (
+/** The organization's project id, or undefined when it is missing or deleted. */
+export const readLiveProjectId = async (
   client: Client,
   organizationId: string
 ): Promise<string | undefined> => {

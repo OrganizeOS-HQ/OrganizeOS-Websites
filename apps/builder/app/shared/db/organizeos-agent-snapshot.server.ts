@@ -1,0 +1,205 @@
+// OrganizeOS fork: the agent's snapshot store, OrganizeOS's
+// "OrganizeosAgentSnapshot" table and its two functions (OrganizeOS migration
+// 20270125100000_website_agent_snapshot.sql; spec 13.5 and 13.11; plan
+// amendment B3). Prepare runs right before every agent commit and decides, in
+// the database, whether the snapshot is kept or retaken; settle records the
+// commit afterwards and heals one whose settle was lost. The fork never
+// copies content into the table and never deletes after a failed commit; it
+// reads the row and deletes it after a successful restore. A store error
+// throws; an answer of the wrong shape throws.
+import type { AppContext } from "@webstudio-is/trpc-interface/index.server";
+import type { AgentSnapshotContent } from "./organizeos-agent-payload.server";
+
+type Answer = PromiseLike<{ data: unknown; error: unknown }>;
+
+/** The calls made here; the table and functions are not in the fork's typed schema. */
+export type AgentSnapshotClient = {
+  rpc: (fn: string, args: Record<string, unknown>) => Answer;
+  from: (table: string) => {
+    select: (columns: string) => {
+      eq: (column: string, value: unknown) => { maybeSingle: () => Answer };
+    };
+    delete: () => {
+      eq: (
+        column: string,
+        value: unknown
+      ) => {
+        eq: (
+          column: string,
+          value: unknown
+        ) => { eq: (column: string, value: unknown) => Answer };
+      };
+    };
+  };
+};
+
+export const snapshotClientOf = (ctx: AppContext): AgentSnapshotClient =>
+  ctx.postgrest.client as unknown as AgentSnapshotClient;
+
+export const SNAPSHOT_TABLE = "OrganizeosAgentSnapshot";
+export const SNAPSHOT_KEY_COLUMNS =
+  "buildId, baseVersion, agentVersion, agentTransactionId, createdAt";
+export const SNAPSHOT_CONTENT_COLUMNS = `${SNAPSHOT_KEY_COLUMNS}, pages, instances, props, styles, styleSources, styleSourceSelections`;
+
+export type AgentSnapshotKeys = {
+  buildId: string;
+  baseVersion: number;
+  agentVersion: number | null;
+  agentTransactionId: string | null;
+  createdAt: string;
+};
+
+export type AgentPrepareAnswer = "moved" | "kept" | "taken";
+
+const unexpected = (what: string) =>
+  new Error(`organizeos-agent snapshot: unexpected ${what}`);
+
+const isInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value);
+
+const keysOf = (row: Record<string, unknown>): AgentSnapshotKeys => {
+  if (
+    typeof row.buildId !== "string" ||
+    isInteger(row.baseVersion) === false ||
+    (row.agentVersion !== null && isInteger(row.agentVersion) === false) ||
+    (row.agentTransactionId !== null &&
+      typeof row.agentTransactionId !== "string") ||
+    typeof row.createdAt !== "string"
+  ) {
+    throw unexpected("row");
+  }
+  return {
+    buildId: row.buildId,
+    baseVersion: row.baseVersion as number,
+    agentVersion: row.agentVersion as number | null,
+    agentTransactionId: row.agentTransactionId as string | null,
+    createdAt: row.createdAt,
+  };
+};
+
+const selectRow = async (
+  client: AgentSnapshotClient,
+  projectId: string,
+  columns: string
+) => {
+  const answer = await client
+    .from(SNAPSHOT_TABLE)
+    .select(columns)
+    .eq("projectId", projectId)
+    .maybeSingle();
+  if (answer.error) {
+    throw answer.error;
+  }
+  if (answer.data === null) {
+    return;
+  }
+  if (typeof answer.data !== "object") {
+    throw unexpected("row");
+  }
+  return answer.data as Record<string, unknown>;
+};
+
+export const readSnapshotKeys = async (
+  client: AgentSnapshotClient,
+  projectId: string
+): Promise<AgentSnapshotKeys | undefined> => {
+  const row = await selectRow(client, projectId, SNAPSHOT_KEY_COLUMNS);
+  return row === undefined ? undefined : keysOf(row);
+};
+
+export const readSnapshotContent = async (
+  client: AgentSnapshotClient,
+  projectId: string
+): Promise<(AgentSnapshotKeys & AgentSnapshotContent) | undefined> => {
+  const row = await selectRow(client, projectId, SNAPSHOT_CONTENT_COLUMNS);
+  if (row === undefined) {
+    return;
+  }
+  const content = {} as AgentSnapshotContent;
+  for (const column of [
+    "pages",
+    "instances",
+    "props",
+    "styles",
+    "styleSources",
+    "styleSourceSelections",
+  ] as const) {
+    const value = row[column];
+    if (typeof value !== "string") {
+      throw unexpected("row");
+    }
+    content[column] = value;
+  }
+  return { ...keysOf(row), ...content };
+};
+
+/** Right before an agent commit, with the pair the write was computed on. */
+export const prepareSnapshot = async (
+  client: AgentSnapshotClient,
+  args: {
+    projectId: string;
+    expectedVersion: number;
+    expectedTransactionId: string | null;
+    pendingTransactionId: string;
+    actorUserId: string;
+    clientId: string | null;
+  }
+): Promise<AgentPrepareAnswer> => {
+  const answer = await client.rpc("organizeos_agent_snapshot_prepare", {
+    p_project_id: args.projectId,
+    p_expected_version: args.expectedVersion,
+    p_expected_transaction_id: args.expectedTransactionId,
+    p_pending_transaction_id: args.pendingTransactionId,
+    p_actor_user_id: args.actorUserId,
+    p_client_id: args.clientId,
+  });
+  if (answer.error) {
+    throw answer.error;
+  }
+  if (
+    answer.data !== "moved" &&
+    answer.data !== "kept" &&
+    answer.data !== "taken"
+  ) {
+    throw unexpected("prepare answer");
+  }
+  return answer.data;
+};
+
+/** Whether the snapshot matches the build, recording a commit not yet settled. */
+export const settleSnapshot = async (
+  client: AgentSnapshotClient,
+  projectId: string
+): Promise<boolean> => {
+  const answer = await client.rpc("organizeos_agent_snapshot_settle", {
+    p_project_id: projectId,
+  });
+  if (answer.error) {
+    throw answer.error;
+  }
+  if (typeof answer.data !== "boolean") {
+    throw unexpected("settle answer");
+  }
+  return answer.data;
+};
+
+/**
+ * After a successful restore: deletes the row only while it still holds the
+ * agent pair the restore undid, so a row a parallel write retook stays.
+ */
+export const clearSnapshot = async (
+  client: AgentSnapshotClient,
+  projectId: string,
+  agentVersion: number,
+  agentTransactionId: string
+): Promise<void> => {
+  const answer = await client
+    .from(SNAPSHOT_TABLE)
+    .delete()
+    .eq("projectId", projectId)
+    .eq("agentVersion", agentVersion)
+    .eq("agentTransactionId", agentTransactionId);
+  if (answer.error) {
+    throw answer.error;
+  }
+};
