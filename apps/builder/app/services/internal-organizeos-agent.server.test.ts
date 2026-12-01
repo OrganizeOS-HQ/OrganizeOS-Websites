@@ -562,6 +562,34 @@ describe("the building tools' strict body", () => {
         clientId: "c".repeat(256),
       },
     ],
+    ...(["garbage", "-1", "eyJvZmZzZXQiOjN9", "12345678", "3 ", ""].map(
+      (cursor) => [
+        `a read_structure cursor ${JSON.stringify(cursor)}`,
+        valid("website_read_structure", { pageId: "p", cursor }),
+      ]
+    ) as Array<[string, unknown]>),
+    [
+      "a NUL in organizationId",
+      { ...valid("website_undo_status", {}), organizationId: "org\u0000x" },
+    ],
+    [
+      "a newline in organizationId",
+      { ...valid("website_undo_status", {}), organizationId: "org\nx" },
+    ],
+    [
+      "a NUL in clientId",
+      {
+        ...valid("website_set_text", validArgs.website_set_text),
+        clientId: "c\u0000",
+      },
+    ],
+    [
+      "a DEL in clientId",
+      {
+        ...valid("website_set_text", validArgs.website_set_text),
+        clientId: "c\u007f",
+      },
+    ],
     [
       "an empty clientId",
       {
@@ -807,5 +835,48 @@ describe("the building tools' dispatch", () => {
 
   test("the route outlives the platform's 20-second write timeout", () => {
     expect(config).toEqual({ maxDuration: 30 });
+  });
+});
+
+describe("prototype keys (review finding 6)", () => {
+  test.each([
+    [
+      "__proto__ at the top",
+      '{"__proto__":{"x":1},"organizationId":"org-1","actorUserId":"8f14e45f-ceea-467f-a8f5-1f1f2d1f0b4e","operation":"website_undo_status","args":{}}',
+    ],
+    [
+      "__proto__ in args",
+      '{"organizationId":"org-1","actorUserId":"8f14e45f-ceea-467f-a8f5-1f1f2d1f0b4e","operation":"website_undo_status","args":{"__proto__":{}}}',
+    ],
+    [
+      "constructor deep in an item",
+      '{"organizationId":"org-1","actorUserId":"8f14e45f-ceea-467f-a8f5-1f1f2d1f0b4e","operation":"website_set_attributes","args":{"pageId":"p","elementId":"e","set":[{"name":"title","value":"x","constructor":1}]}}',
+    ],
+    [
+      "prototype in args",
+      '{"organizationId":"org-1","actorUserId":"8f14e45f-ceea-467f-a8f5-1f1f2d1f0b4e","operation":"website_read_design","args":{"prototype":1}}',
+    ],
+  ])("%s answers 400 invalid_input", async (_name, body) => {
+    expect(await call(post(body))).toEqual({
+      status: 400,
+      body: { ok: false, code: "invalid_input" },
+    });
+    nothingRan();
+  });
+
+  test("the same words as values are fine", async () => {
+    expect(
+      (
+        await call(
+          post(
+            valid("website_set_text", {
+              pageId: "p",
+              elementId: "e",
+              text: "__proto__ constructor prototype",
+            })
+          )
+        )
+      ).status
+    ).toBe(200);
   });
 });

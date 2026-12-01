@@ -13,11 +13,16 @@ import {
 import type { BuilderState } from "@webstudio-is/project-build/state";
 import { toValue, type StyleValue } from "@webstudio-is/css-engine";
 import type { Instance, Prop } from "@webstudio-is/sdk";
-import { flattenText } from "./organizeos-agent.server";
+import type { Instance as SdkInstance } from "@webstudio-is/sdk";
 import { isOnPage, type AgentBuild } from "./organizeos-agent-build.server";
-import { AGENT_TEXT_PREVIEW_LENGTH } from "./organizeos-agent-rules.server";
+import {
+  AGENT_TEXT_PREVIEW_LENGTH,
+  holdsCode,
+  isInsertableInstance,
+} from "./organizeos-agent-rules.server";
 import {
   notFound,
+  refused,
   type AgentAnswer,
   type AgentArgs,
 } from "./organizeos-agent-contract.server";
@@ -39,6 +44,23 @@ const runRead = async <Result>(
   } catch (error) {
     if (error instanceof BuilderRuntimeError && error.code === "NOT_FOUND") {
       return;
+    }
+    // anything else the runtime refuses is the caller's input
+    throw new ReadRefused();
+  }
+};
+
+/** A read the runtime refused: answered invalid_input, never thrown out. */
+class ReadRefused extends Error {}
+
+const answering = async <Result>(
+  read: () => Promise<AgentAnswer<Result>>
+): Promise<AgentAnswer<Result>> => {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ReadRefused) {
+      return refused("operation_refused");
     }
     throw error;
   }
@@ -72,6 +94,30 @@ const cssText = (value: StyleValue) => {
   }
 };
 
+/**
+ * An element's own words: its direct text children only, and only for an
+ * element the agent could have inserted that runs no code. A legacy script
+ * tag, a head component or an embed never contributes text, and a child's
+ * text is the child's own preview.
+ */
+const ownText = (instance: SdkInstance | undefined): string => {
+  if (
+    instance === undefined ||
+    isInsertableInstance(instance) === false ||
+    holdsCode(instance)
+  ) {
+    return "";
+  }
+  const text = instance.children
+    .flatMap((child) =>
+      child.type === "text" && child.placeholder !== true ? [child.value] : []
+    )
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cut(text, AGENT_TEXT_PREVIEW_LENGTH);
+};
+
 // --- website_read_structure -------------------------------------------------
 
 type Summary = {
@@ -103,7 +149,7 @@ export type ReadStructureResult = {
   nextCursor: string | null;
 };
 
-export const readStructure = async (
+const readStructureUnguarded = async (
   agent: AgentBuild,
   args: AgentArgs["website_read_structure"],
   execute: AgentRuntimeExecutor = defaultExecutor(agent)
@@ -145,8 +191,7 @@ export const readStructure = async (
         component: cut(summary.component, 200),
         tag: cutOrNull(summary.tag, 64),
         label: cutOrNull(summary.label, 500),
-        text: flattenText(instances, summary.id, AGENT_TEXT_PREVIEW_LENGTH)
-          .text,
+        text: ownText(instances.get(summary.id)),
         childCount: summary.childCount,
         depth: summary.depth,
         parentId: summary.parentId ?? null,
@@ -253,7 +298,7 @@ const attributeValue = (
   }
 };
 
-export const readElement = async (
+const readElementUnguarded = async (
   agent: AgentBuild,
   args: AgentArgs["website_read_element"],
   execute: AgentRuntimeExecutor = defaultExecutor(agent)
@@ -357,13 +402,12 @@ export type ReadDesignResult = {
 
 const required = <Value>(value: Value | undefined): Value => {
   if (value === undefined) {
-    // a read that names nothing cannot be missing: the build is broken
-    throw new Error("organizeos-agent: read returned nothing");
+    throw new ReadRefused();
   }
   return value;
 };
 
-export const readDesign = async (
+const readDesignUnguarded = async (
   agent: AgentBuild,
   execute: AgentRuntimeExecutor = defaultExecutor(agent)
 ): Promise<AgentAnswer<ReadDesignResult>> => {
@@ -447,3 +491,18 @@ export const readDesign = async (
     },
   };
 };
+
+export const readStructure = (
+  agent: AgentBuild,
+  args: AgentArgs["website_read_structure"],
+  execute?: AgentRuntimeExecutor
+) => answering(() => readStructureUnguarded(agent, args, execute));
+
+export const readElement = (
+  agent: AgentBuild,
+  args: AgentArgs["website_read_element"],
+  execute?: AgentRuntimeExecutor
+) => answering(() => readElementUnguarded(agent, args, execute));
+
+export const readDesign = (agent: AgentBuild, execute?: AgentRuntimeExecutor) =>
+  answering(() => readDesignUnguarded(agent, execute));

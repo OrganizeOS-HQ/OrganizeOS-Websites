@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-  clearSnapshot,
+  markSnapshotSpent,
   prepareSnapshot,
+  readSnapshotAgentIds,
   readSnapshotContent,
   readSnapshotKeys,
   settleSnapshot,
@@ -24,7 +25,7 @@ const makeClient = (answers: Answer[]) => {
       const query = { table, calls: [] as Call[] };
       queries.push(query);
       const chain: Record<string, unknown> = {};
-      for (const method of ["select", "delete", "eq"]) {
+      for (const method of ["select", "update", "eq"]) {
         chain[method] = (...args: unknown[]) => {
           query.calls.push({ method, args });
           return chain;
@@ -69,6 +70,14 @@ describe("the store's calls", () => {
       { data: contentRow, error: null },
       { data: "taken", error: null },
       { data: true, error: null },
+      {
+        data: {
+          buildId: "b",
+          agentTransactionId: null,
+          pendingTransactionIds: ["organizeos-agent:y"],
+        },
+        error: null,
+      },
       { data: null, error: null },
     ]);
     expect(await readSnapshotKeys(client, "p")).toEqual(keysRow);
@@ -84,7 +93,17 @@ describe("the store's calls", () => {
       })
     ).toBe("taken");
     expect(await settleSnapshot(client, "p")).toBe(true);
-    await clearSnapshot(client, "p", 8, "organizeos-agent:x");
+    expect(await readSnapshotAgentIds(client, "p")).toEqual({
+      buildId: "b",
+      agentTransactionId: null,
+      pendingTransactionIds: ["organizeos-agent:y"],
+    });
+    await markSnapshotSpent(client, {
+      projectId: "p",
+      agentVersion: 8,
+      agentTransactionId: "organizeos-agent:x",
+      restoreTransactionId: "organizeos-agent:r",
+    });
 
     expect(queries).toEqual([
       {
@@ -138,7 +157,27 @@ describe("the store's calls", () => {
       {
         table: "OrganizeosAgentSnapshot",
         calls: [
-          { method: "delete", args: [] },
+          {
+            method: "select",
+            args: ["buildId, agentTransactionId, pendingTransactionIds"],
+          },
+          { method: "eq", args: ["projectId", "p"] },
+          { method: "maybeSingle", args: [] },
+        ],
+      },
+      {
+        table: "OrganizeosAgentSnapshot",
+        calls: [
+          {
+            method: "update",
+            args: [
+              {
+                agentVersion: null,
+                agentTransactionId: null,
+                pendingTransactionIds: ["organizeos-agent:r"],
+              },
+            ],
+          },
           { method: "eq", args: ["projectId", "p"] },
           { method: "eq", args: ["agentVersion", 8] },
           { method: "eq", args: ["agentTransactionId", "organizeos-agent:x"] },
@@ -178,7 +217,14 @@ describe("errors", () => {
       (client: AgentSnapshotClient) => readSnapshotKeys(client, "p"),
       (client: AgentSnapshotClient) => readSnapshotContent(client, "p"),
       (client: AgentSnapshotClient) => settleSnapshot(client, "p"),
-      (client: AgentSnapshotClient) => clearSnapshot(client, "p", 1, "t"),
+      (client: AgentSnapshotClient) => readSnapshotAgentIds(client, "p"),
+      (client: AgentSnapshotClient) =>
+        markSnapshotSpent(client, {
+          projectId: "p",
+          agentVersion: 1,
+          agentTransactionId: "t",
+          restoreTransactionId: "r",
+        }),
       (client: AgentSnapshotClient) =>
         prepareSnapshot(client, {
           projectId: "p",
@@ -219,6 +265,14 @@ describe("errors", () => {
     ]) {
       const { client } = makeClient([{ data: row, error: null }]);
       await expect(readSnapshotKeys(client, "p")).rejects.toThrow();
+    }
+    for (const row of [
+      { buildId: "b", agentTransactionId: null, pendingTransactionIds: "x" },
+      { buildId: "b", agentTransactionId: null, pendingTransactionIds: [1] },
+      { buildId: 1, agentTransactionId: null, pendingTransactionIds: [] },
+    ]) {
+      const { client } = makeClient([{ data: row, error: null }]);
+      await expect(readSnapshotAgentIds(client, "p")).rejects.toThrow();
     }
     const { client } = makeClient([
       { data: { ...contentRow, props: null }, error: null },

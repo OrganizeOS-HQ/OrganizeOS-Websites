@@ -29,11 +29,22 @@ import {
 import type { BuilderState } from "@webstudio-is/project-build/state";
 import { camelCaseProperty } from "@webstudio-is/css-data";
 import type { AppContext } from "@webstudio-is/trpc-interface/index.server";
-import { getPagePath, type Instance, type Prop } from "@webstudio-is/sdk";
+import {
+  getPagePath,
+  instances as instancesSchema,
+  pages as pagesSchema,
+  props as propsSchema,
+  styleSourceSelections as styleSourceSelectionsSchema,
+  styleSources as styleSourcesSchema,
+  styles as stylesSchema,
+  type Instance,
+  type Prop,
+} from "@webstudio-is/sdk";
 import { commitBuildTransactions } from "~/services/api-build.server";
 import {
   isOnPage,
-  isBusy,
+  savedByAgent,
+  savedRecently,
   loadAgentBuild,
   parentOf,
   type AgentBuild,
@@ -75,9 +86,10 @@ import {
   type AgentRefusal,
 } from "./organizeos-agent-rules.server";
 import {
-  clearSnapshot,
+  markSnapshotSpent,
   prepareSnapshot,
   readSnapshotContent,
+  readSnapshotAgentIds,
   readSnapshotKeys,
   settleSnapshot,
   snapshotClientOf,
@@ -198,6 +210,11 @@ type Plan = {
   };
   /** A last check of the filtered state before anything is committed. */
   expect?: (after: BuilderState) => AgentRefusal | undefined;
+  /**
+   * Drops patches of the runtime's payload that rewrite a value with itself,
+   * before the filter judges it; the filter still judges what is committed.
+   */
+  tidy?: (payload: BuilderPatchChange[]) => BuilderPatchChange[];
   result: (operationResult: Record<string, unknown>) => Record<string, unknown>;
 };
 
@@ -304,10 +321,39 @@ const planUpdatePage = (
     if (current !== undefined && isStaticExpressionText(current) === false) {
       return pagesRefusal();
     }
-    values.meta = { description: JSON.stringify(args.description) };
+    // Upstream's pages.update rewrites meta.custom unless it is sent; send the
+    // page's own value back (from the build, never from the caller), so only
+    // the description changes.
+    values.meta = {
+      description: JSON.stringify(args.description),
+      ...(page.meta?.custom === undefined
+        ? {}
+        : { custom: structuredClone(page.meta.custom) }),
+    };
   }
+  const custom = page.meta?.custom;
   return planned({
     operationId: "pages.update",
+    tidy: (payload) =>
+      payload.map((change) =>
+        change.namespace !== "pages"
+          ? change
+          : {
+              ...change,
+              patches: change.patches.filter((patch) =>
+                (patch.op === "add" || patch.op === "replace") &&
+                patch.path.length === 4 &&
+                patch.path[0] === "pages" &&
+                patch.path[1] === page.id &&
+                patch.path[2] === "meta" &&
+                patch.path[3] === "custom" &&
+                custom !== undefined &&
+                JSON.stringify(patch.value) === JSON.stringify(custom)
+                  ? false
+                  : true
+              ),
+            }
+      ),
     input: { pageId: page.id, values },
     filter: {},
     result: () => ({ pageId: page.id }),
@@ -455,9 +501,25 @@ const planSetAttributes = (
     );
   };
 
+  // The same allowlist for setting and removing: an agent removes only what
+  // it could have set (never class, an event handler or a data- attribute).
+  const nameRefusal = (name: string): AgentFailure | undefined => {
+    if (name === "srcset") {
+      return refused("image_source_not_allowed");
+    }
+    // class is never written by an agent (E1a): a class can hook a person's script
+    if (name === "class" || attributeAllowed(holder, name) === false) {
+      return refused("attribute_not_allowed", name);
+    }
+  };
+
   if (args.remove !== undefined) {
     const names = [...new Set(args.remove)];
     for (const name of names) {
+      const refusal = nameRefusal(name);
+      if (refusal !== undefined) {
+        return refusal;
+      }
       if (bound(name)) {
         return refused("element_holds_data");
       }
@@ -479,12 +541,9 @@ const planSetAttributes = (
       return refused("attribute_not_allowed", name);
     }
     seen.add(name);
-    if (name === "srcset") {
-      return refused("image_source_not_allowed");
-    }
-    // class is never written by an agent (E1a): a class can hook a person's script
-    if (name === "class" || attributeAllowed(holder, name) === false) {
-      return refused("attribute_not_allowed", name);
+    const refusal = nameRefusal(name);
+    if (refusal !== undefined) {
+      return refusal;
     }
     if (bound(name)) {
       return refused("element_holds_data");
@@ -771,6 +830,7 @@ type CommitOutcome =
   | { status: "refused"; refusal: AgentRefusal }
   | { status: "lost" }
   | { status: "save_refused" }
+  | { status: "invalid" }
   | {
       status: "committed";
       version: number;
@@ -855,9 +915,20 @@ const commitThroughFilters = async ({
     if (error instanceof TRPCError && error.code === "BAD_REQUEST") {
       return { status: "save_refused" };
     }
+    // the commit validates what it writes against upstream's schemas and
+    // throws before writing; a record a person saved long ago can fail them
+    if (isValidationError(error)) {
+      return { status: "invalid" };
+    }
     throw error;
   }
 };
+
+const isValidationError = (error: unknown) =>
+  error instanceof Error &&
+  (error.name === "ZodError" ||
+    error.name === "$ZodError" ||
+    Array.isArray((error as { issues?: unknown }).issues));
 
 // --- disclosure ---------------------------------------------------------------
 
@@ -911,6 +982,19 @@ const settleQuietly = async (
   return false;
 };
 
+/**
+ * A person saved within the busy window. The snapshot row is read only for a
+ * recent save, to tell the agent's commits from a person's (savedByAgent).
+ */
+const busyNow = async (
+  client: AgentSnapshotClient,
+  agent: AgentBuild,
+  now: number
+) =>
+  savedRecently(agent, now) &&
+  savedByAgent(agent, await readSnapshotAgentIds(client, agent.projectId)) ===
+    false;
+
 // --- writes -------------------------------------------------------------------
 
 const runToolWrite = async (
@@ -928,7 +1012,7 @@ const runToolWrite = async (
       return notFound;
     }
     const agent = loaded.value;
-    if (isBusy(agent, deps.now())) {
+    if (await busyNow(client, agent, deps.now())) {
       return busy;
     }
     const prepared = planWrite(agent, request);
@@ -961,7 +1045,7 @@ const runToolWrite = async (
       deps,
       agent,
       tool: request.operation,
-      payload: mutation.payload,
+      payload: plan.tidy?.(mutation.payload) ?? mutation.payload,
       options: plan.filter,
       expect: plan.expect,
       prepare: async (transactionId) =>
@@ -982,7 +1066,7 @@ const runToolWrite = async (
     if (outcome.status === "lost") {
       continue;
     }
-    if (outcome.status === "save_refused") {
+    if (outcome.status === "save_refused" || outcome.status === "invalid") {
       return refused("change_not_allowed");
     }
     // Committed: from here on nothing answers anything but ok.
@@ -1009,21 +1093,46 @@ const runToolWrite = async (
 
 // --- restore (spec 13.5, plan task 11 and amendment B4) --------------------
 
+const restoreSchemas = {
+  pages: pagesSchema,
+  instances: instancesSchema,
+  props: propsSchema,
+  styles: stylesSchema,
+  styleSources: styleSourcesSchema,
+  styleSourceSelections: styleSourceSelectionsSchema,
+} as const;
+
+/**
+ * The six root replaces, or undefined when a stored column does not parse or
+ * fails the schema the commit validates it with.
+ */
 const restorePayload = (
   content: AgentSnapshotContent
-): BuilderPatchChange[] => {
+): BuilderPatchChange[] | undefined => {
   // the stored columns parsed directly, never through the restore point's
   // hydrate, which migrates legacy forms and would then not equal the snapshot
-  const values = {
-    pages: parsePages(content.pages),
-    instances: parseInstanceData(content.instances),
-    props: parseData(content.props),
-    styles: parseStyles(content.styles),
-    styleSources: parseData(content.styleSources),
-    styleSourceSelections: parseStyleSourceSelections(
-      content.styleSourceSelections
-    ),
-  };
+  let values: Record<(typeof AGENT_WRITABLE_NAMESPACES)[number], unknown>;
+  try {
+    values = {
+      pages: parsePages(content.pages),
+      instances: parseInstanceData(content.instances),
+      props: parseData(content.props),
+      styles: parseStyles(content.styles),
+      styleSources: parseData(content.styleSources),
+      styleSourceSelections: parseStyleSourceSelections(
+        content.styleSourceSelections
+      ),
+    };
+  } catch {
+    return;
+  }
+  for (const namespace of AGENT_WRITABLE_NAMESPACES) {
+    if (
+      restoreSchemas[namespace].safeParse(values[namespace]).success === false
+    ) {
+      return;
+    }
+  }
   return AGENT_WRITABLE_NAMESPACES.map(
     (namespace) =>
       ({
@@ -1048,7 +1157,7 @@ const runRestore = async (
       return notFound;
     }
     const agent = loaded.value;
-    if (isBusy(agent, deps.now())) {
+    if (await busyNow(client, agent, deps.now())) {
       return busy;
     }
     // plan amendment B3: settle first, and restore only a settled snapshot
@@ -1069,35 +1178,43 @@ const runRestore = async (
     ) {
       return notAvailable("draft_changed");
     }
+    // Old data a person saved may not parse or may fail today's schemas;
+    // the commit would throw on it, so it is refused here, changing nothing.
+    const payload = restorePayload(content);
+    if (payload === undefined) {
+      return notAvailable("restore_refused");
+    }
     const outcome = await commitThroughFilters({
       ctx,
       deps,
       agent,
       tool: "website_restore_snapshot",
-      payload: restorePayload(content),
+      payload,
       options: { restoreFrom: content },
     });
     if (outcome.status === "refused") {
-      // the payload is built from the same columns the filter compares: a
-      // refusal here is a defect, not an answer
-      throw new Error("organizeos-agent: restore payload refused");
+      // the payload is built from the columns the filter compares: this is
+      // a defect, logged, and answered as a restore that cannot happen
+      log("restore_filter_refused");
+      return notAvailable("restore_refused");
     }
     if (outcome.status === "lost") {
       continue;
     }
-    if (outcome.status === "save_refused") {
+    if (outcome.status === "save_refused" || outcome.status === "invalid") {
       return notAvailable("restore_refused");
     }
     try {
-      await clearSnapshot(
-        client,
-        agent.projectId,
-        content.agentVersion,
-        content.agentTransactionId
-      );
+      await markSnapshotSpent(client, {
+        projectId: agent.projectId,
+        agentVersion: content.agentVersion,
+        agentTransactionId: content.agentTransactionId,
+        restoreTransactionId: outcome.transactionId,
+      });
     } catch {
-      // harmless: the row no longer matches the build, so settle answers false
-      log("snapshot_clear_lost");
+      // harmless: the row no longer matches the build, so settle answers
+      // false; only the next write's busy check sees a person's save
+      log("snapshot_spend_lost");
     }
     let externalHosts: string[] = [];
     try {

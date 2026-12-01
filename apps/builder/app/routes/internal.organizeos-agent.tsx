@@ -19,6 +19,7 @@ import {
 import {
   AGENT_BODY_MAX_BYTES,
   agentArgs,
+  envelopeText,
   type AgentFailure,
 } from "~/shared/db/organizeos-agent-contract.server";
 import {
@@ -56,10 +57,10 @@ const createAgentClient = (): Client =>
   createClient(env.POSTGREST_URL, env.POSTGREST_API_KEY);
 
 const envelope = {
-  organizationId: z.string().min(1),
+  organizationId: envelopeText(255),
   actorUserId: z.string().uuid(),
   // the MCP client id: a write stores it on the snapshot, reads ignore it
-  clientId: z.string().min(1).max(255).optional(),
+  clientId: envelopeText(255).optional(),
 };
 
 const noArgs = z.object({}).strict();
@@ -145,13 +146,7 @@ const runOperation = async (input: AgentInput): Promise<AgentAnswer> => {
     case "website_duplicate_element":
     case "website_delete_element":
     case "website_restore_snapshot":
-      return runAgentWrite(createAgentContext(), {
-        organizationId: input.organizationId,
-        actorUserId: input.actorUserId,
-        clientId: input.clientId,
-        operation: input.operation,
-        args: input.args,
-      } as Parameters<typeof runAgentWrite>[1]);
+      return runAgentWrite(createAgentContext(), input);
   }
 };
 
@@ -198,13 +193,39 @@ const readCappedBody = async (
   }
 };
 
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/** Whether any object in the parsed body has an own key that names a prototype. */
+const hasPrototypeKey = (value: unknown): boolean => {
+  const stack = [value];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item === null || typeof item !== "object") {
+      continue;
+    }
+    for (const key of Object.keys(item)) {
+      if (PROTOTYPE_KEYS.has(key)) {
+        return true;
+      }
+      stack.push((item as Record<string, unknown>)[key]);
+    }
+  }
+  return false;
+};
+
 const parseBody = async (request: Request): Promise<unknown> => {
   const text = await readCappedBody(request).catch(() => undefined);
   if (text === undefined) {
     return;
   }
   try {
-    return JSON.parse(text) as unknown;
+    const body = JSON.parse(text) as unknown;
+    // The strict schemas drop these keys silently; refuse them outright.
+    return hasPrototypeKey(body) ? undefined : body;
   } catch {
     return;
   }

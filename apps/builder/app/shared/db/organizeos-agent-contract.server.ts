@@ -5,9 +5,23 @@
 // this; change it only with a matching change to that plan. Every args object
 // is strict, so an unknown key is refused before anything runs.
 import { z } from "zod";
-import type { AgentRefusalReason } from "./organizeos-agent-rules.server";
+import {
+  detailOf,
+  type AgentRefusalReason,
+} from "./organizeos-agent-rules.server";
 
 export const AGENT_BODY_MAX_BYTES = 131_072;
+
+/** The contract's grammar for a failure's detail. */
+export const AGENT_DETAIL_PATTERN = /^[A-Za-z0-9:_.-]{1,64}$/;
+
+/** organizationId and clientId: no control character, NUL included. */
+export const envelopeText = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[^\u0000-\u001f\u007f]+$/);
 
 const id = z.string().min(1).max(64);
 const position = z.union([
@@ -36,7 +50,11 @@ export const agentArgs = {
       pageId: id,
       rootId: id.optional(),
       maxDepth: z.number().int().min(0).max(10).optional(),
-      cursor: z.string().min(1).max(512).optional(),
+      // the runtime's cursor is an offset; anything else is refused here
+      cursor: z
+        .string()
+        .regex(/^\d{1,7}$/)
+        .optional(),
       limit: z.number().int().min(1).max(200).optional(),
     })
     .strict(),
@@ -156,13 +174,19 @@ export type AgentAnswer<Result> = { ok: true; result: Result } | AgentFailure;
 export const notFound = { ok: false, code: "not_found" } as const;
 export const busy = { ok: false, code: "busy" } as const;
 
+/**
+ * The one way an invalid_input failure is made: a detail that is not a plain
+ * name (the contract's grammar) is dropped, whoever passed it.
+ */
 export const refused = (
   reason: AgentRefusalReason,
   detail?: string
-): AgentFailure =>
-  detail === undefined
+): AgentFailure => {
+  const safe = detail === undefined ? undefined : detailOf(detail);
+  return safe === undefined
     ? { ok: false, code: "invalid_input", reason }
-    : { ok: false, code: "invalid_input", reason, detail };
+    : { ok: false, code: "invalid_input", reason, detail: safe };
+};
 
 export const notAvailable = (
   reason: "nothing_to_restore" | "draft_changed" | "restore_refused"

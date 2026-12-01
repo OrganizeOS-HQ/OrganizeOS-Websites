@@ -14,6 +14,8 @@ import {
   AGENT_BUILD_COLUMNS,
   isBusy,
   isOnPage,
+  savedByAgent,
+  savedRecently,
   loadAgentBuild,
   pageOfInstance,
   parentOf,
@@ -197,34 +199,48 @@ describe("pages and parents", () => {
 describe("isBusy", () => {
   const now = Date.parse("2026-12-01T12:00:00.000Z");
   const at = (ms: number) => new Date(now - ms).toISOString();
+  const build = (ms: number, lastTransactionId: string | null) => ({
+    buildId: "b",
+    updatedAt: at(ms),
+    lastTransactionId,
+  });
+  const ids = (
+    agentTransactionId: string | null,
+    pendingTransactionIds: string[] = [],
+    buildId = "b"
+  ) => ({ buildId, agentTransactionId, pendingTransactionIds });
 
-  test("saved by a browser inside the window is busy; outside it is not", () => {
+  test("saved by a person inside the window is busy; outside it is not", () => {
+    expect(isBusy(build(119_999, "tx"), now, undefined)).toBe(true);
+    expect(isBusy(build(120_000, "tx"), now, undefined)).toBe(false);
+    expect(isBusy(build(1000, null), now, undefined)).toBe(true);
+  });
+
+  test("an agent commit the snapshot row recorded, settled or pending, is not busy", () => {
+    const id = "organizeos-agent:abc";
+    expect(isBusy(build(1000, id), now, ids(id))).toBe(false);
     expect(
-      isBusy({ updatedAt: at(119_999), lastTransactionId: "tx" }, now)
-    ).toBe(true);
-    expect(
-      isBusy({ updatedAt: at(120_000), lastTransactionId: "tx" }, now)
+      isBusy(build(1000, id), now, ids(null, ["organizeos-agent:x", id]))
     ).toBe(false);
   });
 
-  test("saved by the agent is not busy; a null transaction id inside the window is", () => {
-    expect(
-      isBusy(
-        { updatedAt: at(1000), lastTransactionId: "organizeos-agent:abc" },
-        now
-      )
-    ).toBe(false);
-    expect(isBusy({ updatedAt: at(1000), lastTransactionId: null }, now)).toBe(
+  test("the prefix alone proves nothing: a forged id, no row, or another build's row is busy", () => {
+    const forged = "organizeos-agent:forged";
+    expect(isBusy(build(5000, forged), now, undefined)).toBe(true);
+    expect(isBusy(build(5000, forged), now, ids("organizeos-agent:real"))).toBe(
       true
     );
+    expect(isBusy(build(5000, forged), now, ids(forged, [], "other"))).toBe(
+      true
+    );
+    // a recorded id without the prefix is not the agent's either
+    expect(isBusy(build(5000, "tx"), now, ids("tx"))).toBe(true);
+    expect(savedByAgent(build(5000, forged), ids(forged))).toBe(true);
   });
 
   test("an update time that does not parse, or one in the future, counts as recent", () => {
-    expect(isBusy({ updatedAt: "nope", lastTransactionId: "tx" }, now)).toBe(
-      true
-    );
-    expect(
-      isBusy({ updatedAt: at(-60_000), lastTransactionId: "tx" }, now)
-    ).toBe(true);
+    expect(savedRecently({ updatedAt: "nope" }, now)).toBe(true);
+    expect(savedRecently({ updatedAt: at(-60_000) }, now)).toBe(true);
+    expect(savedRecently({ updatedAt: at(120_000) }, now)).toBe(false);
   });
 });

@@ -152,6 +152,91 @@ describe("website_read_structure", () => {
   });
 });
 
+describe("website_read_structure previews (review finding 10)", () => {
+  test("a preview is the element's own direct text, and empty for code or a non-insertable element", async () => {
+    const agent = await load((row) => {
+      const instances = JSON.parse(row.instances) as Instance[];
+      const body = instances.find((instance) => instance.id === "homeBody")!;
+      body.children.push(
+        { type: "id", value: "legacyScript" },
+        { type: "id", value: "headTitle" }
+      );
+      instances.push(
+        {
+          type: "instance",
+          id: "legacyScript",
+          component: "ws:element",
+          tag: "script",
+          children: [{ type: "text", value: "steal(document.cookie)" }],
+        },
+        {
+          type: "instance",
+          id: "headTitle",
+          component: "HeadTitle",
+          children: [{ type: "text", value: "Secret title" }],
+        }
+      );
+      row.instances = JSON.stringify(instances);
+    });
+    const answer = await readStructure(agent, { pageId: "home", maxDepth: 5 });
+    const text = new Map(
+      answer.ok
+        ? answer.result.elements.map((element) => [element.id, element.text])
+        : []
+    );
+    expect(text.get("legacyScript")).toBe("");
+    expect(text.get("headTitle")).toBe("");
+    expect(text.get("para")).toBe("Hello");
+    expect(text.get("strong")).toBe("world");
+    expect(text.get("section")).toBe("");
+    expect(text.get("box")).toBe("");
+    expect(JSON.stringify(answer)).not.toContain("steal(");
+    expect(JSON.stringify(answer)).not.toContain("Secret title");
+  });
+});
+
+describe("a read the runtime refuses (review finding 4)", () => {
+  test.each([
+    ["a runtime refusal", new Error("boom")],
+    [
+      "a malformed input",
+      Object.assign(new Error("bad"), { code: "BAD_REQUEST" }),
+    ],
+  ])(
+    "%s answers invalid_input operation_refused, never a 500",
+    async (_name, error) => {
+      const agent = await load();
+      const execute: AgentRuntimeExecutor = () => {
+        throw error;
+      };
+      for (const answer of [
+        await readStructure(agent, { pageId: "home", cursor: "5" }, execute),
+        await readElement(
+          agent,
+          { pageId: "home", elementId: "heading" },
+          execute
+        ),
+        await readDesign(agent, execute),
+      ]) {
+        expect(answer).toEqual({
+          ok: false,
+          code: "invalid_input",
+          reason: "operation_refused",
+        });
+      }
+    }
+  );
+
+  test("a cursor past the end reads nothing", async () => {
+    const agent = await load();
+    const answer = await readStructure(agent, {
+      pageId: "home",
+      cursor: "9999999",
+    });
+    expect(answer.ok && answer.result.elements).toEqual([]);
+  });
+});
+
 describe("website_read_element", () => {
   test("returns props and styles, never bindings or embed code", async () => {
     const agent = await load((row) => {

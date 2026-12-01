@@ -162,17 +162,28 @@ export const createMemoryDb = () => {
   const builds = new Map<string, BuildRow>();
   const snapshots = new Map<string, SnapshotRow>();
   const calls: MemoryCall[] = [];
-  /** Throws the given error on the next call whose key matches, once each. */
+  /**
+   * Answers { data: null, error } on the next calls whose key matches, as
+   * PostgREST answers a failed query or function, once per time.
+   */
   const failures: Array<{ key: string; error: unknown; times: number }> = [];
   let clock = Date.parse("2026-12-01T12:00:00.000Z");
 
-  const failIfAsked = (key: string) => {
+  const failureFor = (key: string): Answer | undefined => {
     const failure = failures.find((item) => item.key === key && item.times > 0);
     if (failure !== undefined) {
       failure.times -= 1;
-      throw failure.error;
+      return { data: null, error: failure.error };
     }
   };
+
+  /** A database error as PostgREST returns it. */
+  const sqlError = (code: string, message: string) => ({
+    code,
+    message,
+    details: null,
+    hint: null,
+  });
 
   const devBuildOf = (projectId: string) =>
     [...builds.values()].find(
@@ -244,6 +255,15 @@ export const createMemoryDb = () => {
     if (table === "Asset") {
       return [...projects.keys()].flatMap(assetRows);
     }
+    if (table === "AssetFolder") {
+      return [...projects.keys()].flatMap(
+        (projectId) =>
+          fixtureAssets(projectId).assetFolders.map((folder) => ({
+            parentId: null,
+            ...folder,
+          })) as Array<Record<string, unknown>>
+      );
+    }
     throw new Error(`memory db: unknown table ${table}`);
   };
 
@@ -254,7 +274,10 @@ export const createMemoryDb = () => {
     const filters: Filter[] = [];
     const run = (): Answer => {
       calls.push({ kind: "from", table, action, columns });
-      failIfAsked(`${table}:${action}`);
+      const failed = failureFor(`${table}:${action}`);
+      if (failed !== undefined) {
+        return failed;
+      }
       const rows = tableRows(table).filter((row) =>
         matches(table, row, filters)
       );
@@ -275,7 +298,7 @@ export const createMemoryDb = () => {
         }
         return { data: null, error: null, count: rows.length };
       }
-      if (table !== "Build") {
+      if (table !== "Build" && table !== "OrganizeosAgentSnapshot") {
         throw new Error(`memory db: update of ${table}`);
       }
       for (const row of rows) {
@@ -285,6 +308,9 @@ export const createMemoryDb = () => {
     };
     const one = (allowNone: boolean): Answer => {
       const answer = run();
+      if (answer.error) {
+        return answer;
+      }
       const rows = answer.data as unknown[];
       if (rows.length === 1) {
         return { data: rows[0], error: null };
@@ -383,12 +409,31 @@ export const createMemoryDb = () => {
   };
 
   // organizeos_agent_snapshot_prepare, statement by statement
-  const prepare = (args: Record<string, unknown>): string => {
+  const isMissing = (value: unknown) => value === null || value === undefined;
+  const prepare = (args: Record<string, unknown>): Answer => {
     const projectId = args.p_project_id as string;
     const pending = args.p_pending_transaction_id as string;
-    if (!projectId || !pending || !args.p_actor_user_id) {
-      throw new Error("organizeos_agent_snapshot_prepare: missing argument");
+    // only null is missing in SQL; an empty string is a value
+    if (
+      isMissing(projectId) ||
+      isMissing(pending) ||
+      isMissing(args.p_actor_user_id)
+    ) {
+      return {
+        data: null,
+        error: sqlError(
+          "22023",
+          "organizeos_agent_snapshot_prepare: missing argument"
+        ),
+      };
     }
+    return { data: prepareChecked(args, projectId, pending), error: null };
+  };
+  const prepareChecked = (
+    args: Record<string, unknown>,
+    projectId: string,
+    pending: string
+  ): string | Answer => {
     const build = devBuildOf(projectId);
     if (
       build === undefined ||
@@ -419,6 +464,17 @@ export const createMemoryDb = () => {
       );
       return "kept";
     }
+    // p_actor_user_id::uuid is cast only on this path
+    if (
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        args.p_actor_user_id as string
+      ) === false
+    ) {
+      return {
+        data: null,
+        error: sqlError("22P02", "invalid input syntax for type uuid"),
+      };
+    }
     snapshots.set(projectId, {
       projectId,
       buildId: build.id,
@@ -442,9 +498,14 @@ export const createMemoryDb = () => {
 
   const rpc = async (fn: string, args: Record<string, unknown>) => {
     calls.push({ kind: "rpc", fn, args });
-    failIfAsked(`rpc:${fn}`);
+    const failed = failureFor(`rpc:${fn}`);
+    if (failed !== undefined) {
+      return failed;
+    }
     if (fn === "organizeos_agent_snapshot_prepare") {
-      return { data: prepare(args), error: null };
+      const answer = prepare(args);
+      const data = answer.data as string | Answer | null;
+      return typeof data === "object" && data !== null ? data : answer;
     }
     if (fn === "organizeos_agent_snapshot_settle") {
       return { data: settle(args.p_project_id as string), error: null };

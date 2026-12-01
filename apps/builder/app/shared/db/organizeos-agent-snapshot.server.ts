@@ -4,9 +4,10 @@
 // amendment B3). Prepare runs right before every agent commit and decides, in
 // the database, whether the snapshot is kept or retaken; settle records the
 // commit afterwards and heals one whose settle was lost. The fork never
-// copies content into the table and never deletes after a failed commit; it
-// reads the row and deletes it after a successful restore. A store error
-// throws; an answer of the wrong shape throws.
+// copies content into the table and never deletes it; it reads the row, and
+// after a successful restore marks it spent (markSnapshotSpent), which writes
+// only the agent pair and the pending ids. A store error throws; an answer of
+// the wrong shape throws.
 import type { AppContext } from "@webstudio-is/trpc-interface/index.server";
 import type { AgentSnapshotContent } from "./organizeos-agent-payload.server";
 
@@ -19,7 +20,7 @@ export type AgentSnapshotClient = {
     select: (columns: string) => {
       eq: (column: string, value: unknown) => { maybeSingle: () => Answer };
     };
-    delete: () => {
+    update: (values: Record<string, unknown>) => {
       eq: (
         column: string,
         value: unknown
@@ -39,6 +40,8 @@ export const snapshotClientOf = (ctx: AppContext): AgentSnapshotClient =>
 export const SNAPSHOT_TABLE = "OrganizeosAgentSnapshot";
 export const SNAPSHOT_KEY_COLUMNS =
   "buildId, baseVersion, agentVersion, agentTransactionId, createdAt";
+export const SNAPSHOT_AGENT_ID_COLUMNS =
+  "buildId, agentTransactionId, pendingTransactionIds";
 export const SNAPSHOT_CONTENT_COLUMNS = `${SNAPSHOT_KEY_COLUMNS}, pages, instances, props, styles, styleSources, styleSourceSelections`;
 
 export type AgentSnapshotKeys = {
@@ -183,22 +186,65 @@ export const settleSnapshot = async (
   return answer.data;
 };
 
-/**
- * After a successful restore: deletes the row only while it still holds the
- * agent pair the restore undid, so a row a parallel write retook stays.
- */
-export const clearSnapshot = async (
+export type AgentSnapshotAgentIds = {
+  buildId: string;
+  agentTransactionId: string | null;
+  pendingTransactionIds: string[];
+};
+
+/** The transaction ids the agent committed or was about to commit with. */
+export const readSnapshotAgentIds = async (
   client: AgentSnapshotClient,
-  projectId: string,
-  agentVersion: number,
-  agentTransactionId: string
+  projectId: string
+): Promise<AgentSnapshotAgentIds | undefined> => {
+  const row = await selectRow(client, projectId, SNAPSHOT_AGENT_ID_COLUMNS);
+  if (row === undefined) {
+    return;
+  }
+  if (
+    typeof row.buildId !== "string" ||
+    (row.agentTransactionId !== null &&
+      typeof row.agentTransactionId !== "string") ||
+    Array.isArray(row.pendingTransactionIds) === false ||
+    row.pendingTransactionIds.some((id: unknown) => typeof id !== "string")
+  ) {
+    throw unexpected("row");
+  }
+  return {
+    buildId: row.buildId,
+    agentTransactionId: row.agentTransactionId as string | null,
+    pendingTransactionIds: row.pendingTransactionIds as string[],
+  };
+};
+
+/**
+ * After a successful restore: the row is spent. Its agent pair goes back to
+ * null, which settle already reads as "no undo" (the build sits at least two
+ * versions past the base, so settle cannot pair it again), and the restore's
+ * own transaction id becomes its one pending id, so the busy check knows the
+ * restore as the agent's save. The next prepare retakes the row. Only while
+ * the row still holds the agent pair the restore undid, so a row a parallel
+ * write retook stays as it is.
+ */
+export const markSnapshotSpent = async (
+  client: AgentSnapshotClient,
+  args: {
+    projectId: string;
+    agentVersion: number;
+    agentTransactionId: string;
+    restoreTransactionId: string;
+  }
 ): Promise<void> => {
   const answer = await client
     .from(SNAPSHOT_TABLE)
-    .delete()
-    .eq("projectId", projectId)
-    .eq("agentVersion", agentVersion)
-    .eq("agentTransactionId", agentTransactionId);
+    .update({
+      agentVersion: null,
+      agentTransactionId: null,
+      pendingTransactionIds: [args.restoreTransactionId],
+    })
+    .eq("projectId", args.projectId)
+    .eq("agentVersion", args.agentVersion)
+    .eq("agentTransactionId", args.agentTransactionId);
   if (answer.error) {
     throw answer.error;
   }

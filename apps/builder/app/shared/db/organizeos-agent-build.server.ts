@@ -215,18 +215,46 @@ export const isOnPage = (
   state.pages?.pages.has(pageId) === true &&
   pageOfInstance(state, instanceId) === pageId;
 
-/**
- * A person saved the draft within the busy window (decision 13.9-2). An agent
- * transaction id is not a person's; a null one is. An update time that does
- * not parse counts as recent.
- */
-export const isBusy = (
-  build: Pick<AgentBuild, "updatedAt" | "lastTransactionId">,
+/** The build was saved within the busy window; a time that does not parse counts as recent. */
+export const savedRecently = (
+  build: Pick<AgentBuild, "updatedAt">,
   now: number
 ): boolean => {
-  if (build.lastTransactionId?.startsWith(AGENT_TRANSACTION_PREFIX) === true) {
-    return false;
-  }
   const savedAt = Date.parse(build.updatedAt);
   return Number.isNaN(savedAt) || now - savedAt < AGENT_BUSY_WINDOW_MS;
 };
+
+/**
+ * The last save was the agent's: its transaction id carries the agent prefix
+ * AND the project's snapshot row, for this build, recorded it as the agent's
+ * commit or as one it was about to make. A browser can choose any transaction
+ * id, so the prefix alone proves nothing; a null id is a person's.
+ */
+export const savedByAgent = (
+  build: Pick<AgentBuild, "buildId" | "lastTransactionId">,
+  agentIds:
+    | {
+        buildId: string;
+        agentTransactionId: string | null;
+        pendingTransactionIds: readonly string[];
+      }
+    | undefined
+): boolean => {
+  const id = build.lastTransactionId;
+  return (
+    id !== null &&
+    id.startsWith(AGENT_TRANSACTION_PREFIX) &&
+    agentIds !== undefined &&
+    agentIds.buildId === build.buildId &&
+    (agentIds.agentTransactionId === id ||
+      agentIds.pendingTransactionIds.includes(id))
+  );
+};
+
+/** A person saved the draft within the busy window (decision 13.9-2). */
+export const isBusy = (
+  build: Pick<AgentBuild, "updatedAt" | "lastTransactionId" | "buildId">,
+  now: number,
+  agentIds: Parameters<typeof savedByAgent>[1]
+): boolean =>
+  savedRecently(build, now) && savedByAgent(build, agentIds) === false;

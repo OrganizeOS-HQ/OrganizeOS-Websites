@@ -8,6 +8,34 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
+import { AGENT_REFUSAL_REASONS } from "./organizeos-agent-rules.server";
+import { AGENT_DETAIL_PATTERN } from "./organizeos-agent-contract.server";
+
+// Every call of the payload filter, with what it was given and answered, so a
+// test can compare what was committed with what the filter accepted.
+const { filterCalls } = vi.hoisted(() => ({
+  filterCalls: [] as Array<{
+    payload: unknown;
+    ok: boolean;
+  }>,
+}));
+vi.mock("./organizeos-agent-payload.server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./organizeos-agent-payload.server")>();
+  return {
+    ...actual,
+    filterAgentPayload: (
+      args: Parameters<typeof actual.filterAgentPayload>[0]
+    ) => {
+      const answer = actual.filterAgentPayload(args);
+      filterCalls.push({
+        payload: structuredClone(args.payload),
+        ok: answer.ok,
+      });
+      return answer;
+    },
+  };
+});
 import {
   parseData,
   parseInstanceData,
@@ -1325,8 +1353,12 @@ describe("restore", () => {
     // spec 13.8, restore after a catalog sync: the sync's change stays
     expect(row(db).resources).toBe(syncedResources);
     expect(row(db).dataSources).toBe(dataSources);
-    // the snapshot is cleared, and undo is not available
-    expect(db.snapshots.size).toBe(0);
+    // the snapshot is spent: no agent pair, the restore's id its one pending
+    expect(db.snapshots.get(memoryProjectId)).toMatchObject({
+      agentVersion: null,
+      agentTransactionId: null,
+      pendingTransactionIds: [row(db).lastTransactionId],
+    });
     expect(await restore(write)).toEqual({
       ok: false,
       code: "not_available",
@@ -1644,7 +1676,7 @@ describe("the save check", () => {
       });
     }
     expect(statuses).toEqual(writes.map(() => "passed"));
-    expect(db.snapshots.size).toBe(0);
+    expect(db.snapshots.get(memoryProjectId)?.agentVersion).toBe(null);
   });
 
   test("a hostile payload that somehow passed the filters is still refused at the commit", async () => {
@@ -1720,24 +1752,718 @@ describe("filter, then commit", () => {
     expect(commit).toBeGreaterThan(filter);
     // and the next top-level declaration comes after the commit
     expect(source.indexOf("\nconst ", owner + 1)).toBeGreaterThan(commit);
+
+    // commitBuildTransactions is named only in the header comment, its import,
+    // the dependency's type and the default commit dependency, never called
+    const named = [...source.matchAll(/commitBuildTransactions/g)].map(
+      (match) =>
+        source
+          .slice(
+            source.lastIndexOf("\n", match.index) + 1,
+            source.indexOf("\n", match.index)
+          )
+          .trim()
+    );
+    expect(named).toEqual([
+      "// id, and commitBuildTransactions with that id (the fork's save check runs",
+      'import { commitBuildTransactions } from "~/services/api-build.server";',
+      "commit: typeof commitBuildTransactions;",
+      "commit: commitBuildTransactions,",
+    ]);
+  });
+
+  test("the write module, the reads, the loader and the route never write the build themselves", () => {
+    const read = (path: string) =>
+      readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+    for (const path of [
+      "./organizeos-agent-write.server.ts",
+      "./organizeos-agent-reads.server.ts",
+      "./organizeos-agent-build.server.ts",
+      "../../routes/internal.organizeos-agent.tsx",
+    ]) {
+      const source = read(path);
+      expect(source, path).not.toMatch(/\bpatchBuild\b|patchLoadedBuild/);
+      expect(source, path).not.toMatch(/\.(update|insert|upsert|delete)\(/);
+    }
+    // the store writes only its own table: one update, no delete or insert
+    const store = read("./organizeos-agent-snapshot.server.ts");
+    expect(store).not.toMatch(/\.(insert|upsert|delete)\(/);
+    expect(store.match(/\.update\(/g)).toHaveLength(1);
+    expect(store).not.toMatch(/from\("Build"\)/);
+    expect(store).toContain('SNAPSHOT_TABLE = "OrganizeosAgentSnapshot"');
   });
 
   test("every tool's committed payload is exactly the payload the filter accepted", async () => {
     const { commits, write } = setup();
-    await write("website_set_text", {
-      pageId: "home",
-      elementId: "heading",
-      text: "x",
-    });
-    await write("website_set_styles", {
-      pageId: "home",
-      elementId: "heading",
-      css: "color: red",
-    });
-    expect(commits).toHaveLength(2);
-    for (const commit of commits) {
+    filterCalls.length = 0;
+    const accepted: unknown[] = [];
+    const tools: Array<
+      [AgentWriteRequest["operation"], Record<string, unknown>]
+    > = [
+      ["website_create_page", { name: "Team", path: "/team" }],
+      ["website_update_page", { pageId: "about", name: "About us" }],
+      [
+        "website_insert_html",
+        {
+          pageId: "home",
+          parentId: "homeBody",
+          position: "end",
+          html: "<section><h2>New</h2></section>",
+        },
+      ],
+      ["website_set_text", { pageId: "home", elementId: "heading", text: "x" }],
+      [
+        "website_set_attributes",
+        {
+          pageId: "home",
+          elementId: "link",
+          set: [{ name: "title", value: "t" }],
+        },
+      ],
+      [
+        "website_set_styles",
+        { pageId: "home", elementId: "heading", css: "color: red" },
+      ],
+      [
+        "website_move_element",
+        {
+          pageId: "home",
+          elementId: "heading",
+          parentId: "homeBody",
+          position: 0,
+        },
+      ],
+      ["website_duplicate_element", { pageId: "home", elementId: "heading" }],
+      ["website_delete_element", { pageId: "home", elementId: "para" }],
+      ["website_restore_snapshot", {}],
+    ];
+    for (const [operation, args] of tools) {
+      const before = filterCalls.length;
+      expect(await write(operation, args), operation).toMatchObject({
+        ok: true,
+      });
+      const calls = filterCalls.slice(before);
+      // one filter call per committed attempt, and it accepted
+      expect(
+        calls.map((call) => call.ok),
+        operation
+      ).toEqual([true]);
+      accepted.push(calls[0].payload);
+    }
+    expect(commits).toHaveLength(tools.length);
+    commits.forEach((commit, index) => {
       expect(commit.transactions).toHaveLength(1);
       expect(commit.transactions[0].id).toMatch(/^organizeos-agent:tx-\d+$/);
+      expect(commit.transactions[0].payload).toEqual(accepted[index]);
+    });
+  });
+
+  test("a payload the filter refuses never reaches the commit", async () => {
+    const { commits, write } = setup();
+    filterCalls.length = 0;
+    // passes the input builder, refused by the payload filter (E1a: a copy of
+    // an element whose subtree is outside the insert list)
+    expect(
+      await write("website_duplicate_element", {
+        pageId: "home",
+        elementId: "box",
+      })
+    ).toMatchObject({ ok: false, reason: "tag_not_allowed" });
+    expect(filterCalls.map((call) => call.ok)).toEqual([false]);
+    expect(commits).toHaveLength(0);
+  });
+});
+
+describe("old data a person saved (review finding 1)", () => {
+  const withBogus = (db: MemoryDb, kind: "prop" | "style") => {
+    if (kind === "prop") {
+      const props = JSON.parse(row(db).props) as unknown[];
+      props.push({
+        id: "bogusProp",
+        instanceId: "aboutText",
+        name: "title",
+        type: "bogus",
+        value: 1,
+      });
+      row(db).props = JSON.stringify(props);
+    } else {
+      const styles = JSON.parse(row(db).styles) as unknown[];
+      styles.push({
+        styleSourceId: "sectionLocal",
+        breakpointId: "base",
+        property: "marginTop",
+        value: { type: "nonsense" },
+      });
+      row(db).styles = JSON.stringify(styles);
     }
+  };
+
+  test.each(["prop", "style"] as const)(
+    "a snapshot holding a %s of an unknown type answers restore_refused, twice, and changes nothing",
+    async (kind) => {
+      const { db, commits, write } = setup();
+      withBogus(db, kind);
+      expect(
+        await write("website_set_text", {
+          pageId: "home",
+          elementId: "heading",
+          text: "Changed",
+        })
+      ).toMatchObject({ ok: true, result: { undoAvailable: true } });
+      const before = { ...row(db) };
+      const committed = commits.length;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        expect(await write("website_restore_snapshot", {})).toEqual({
+          ok: false,
+          code: "not_available",
+          reason: "restore_refused",
+        });
+      }
+      expect(row(db)).toEqual(before);
+      expect(commits).toHaveLength(committed);
+      expect(db.snapshots.get(memoryProjectId)?.agentVersion).toBe(8);
+    }
+  );
+
+  test("a validation error thrown by the commit is an answer, never a 500", async () => {
+    const { deps, write } = setup();
+    deps.commit = async () => {
+      throw Object.assign(new Error("invalid"), {
+        name: "ZodError",
+        issues: [],
+      });
+    };
+    expect(
+      await write("website_set_text", {
+        pageId: "home",
+        elementId: "heading",
+        text: "x",
+      })
+    ).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "change_not_allowed",
+    });
+  });
+});
+
+describe("a page's other meta (review finding 3)", () => {
+  test.each([[[]], [[{ property: "og:type", content: "website" }]]])(
+    "a description update on a page with meta.custom %j changes only the description",
+    async (custom) => {
+      const { db, commits, write } = setup();
+      const pages = JSON.parse(row(db).pages) as {
+        pages: Array<{ id: string; meta: Record<string, unknown> }>;
+      };
+      pages.pages.find((page) => page.id === "about")!.meta.custom = custom;
+      row(db).pages = JSON.stringify(pages);
+      expect(
+        await write("website_update_page", {
+          pageId: "about",
+          description: "New words",
+        })
+      ).toMatchObject({ ok: true, result: { pageId: "about" } });
+      const about = parsePages(row(db).pages).pages.get("about")!;
+      expect(about.meta).toEqual({
+        description: JSON.stringify("New words"),
+        custom,
+      });
+      const patches = commits[0].transactions[0].payload.flatMap(
+        (change) => change.patches
+      );
+      expect(patches).toEqual([
+        {
+          op: "replace",
+          path: ["pages", "about", "meta", "description"],
+          value: JSON.stringify("New words"),
+        },
+      ]);
+      expect(
+        await write("website_update_page", { pageId: "about", title: "T" })
+      ).toMatchObject({ ok: true });
+      expect(parsePages(row(db).pages).pages.get("about")!.meta.custom).toEqual(
+        custom
+      );
+    }
+  );
+});
+
+describe("who saved last (review finding 5)", () => {
+  const setText = (text: string) => ({
+    pageId: "home",
+    elementId: "heading",
+    text,
+  });
+
+  test("a person's save with a forged agent id seconds ago answers busy", async () => {
+    const { db, write } = setup();
+    await write("website_set_text", setText("One"));
+    db.personSaves(memoryProjectId, "organizeos-agent:forged");
+    db.advance(5_000);
+    expect(await write("website_set_text", setText("Two"))).toEqual({
+      ok: false,
+      code: "busy",
+    });
+  });
+
+  test("an agent-prefixed id with no snapshot row answers busy", async () => {
+    const { db, write } = setup();
+    db.personSaves(memoryProjectId, "organizeos-agent:no-row");
+    expect(db.snapshots.size).toBe(0);
+    expect(await write("website_set_text", setText("One"))).toEqual({
+      ok: false,
+      code: "busy",
+    });
+  });
+
+  test("a real agent commit seconds ago is not busy, settled or only pending", async () => {
+    const { db, write } = setup();
+    await write("website_set_text", setText("One"));
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await write("website_set_text", setText("Two"))).toMatchObject({
+      ok: true,
+      result: { undoAvailable: true },
+    });
+    // the settle is lost three times: the commit's id is still pending
+    db.fail("rpc:organizeos_agent_snapshot_settle", { code: "08006" }, 3);
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await write("website_set_text", setText("Three"))).toMatchObject({
+      ok: true,
+      result: { undoAvailable: false },
+    });
+    expect(db.snapshots.get(memoryProjectId)?.pendingTransactionIds).toContain(
+      row(db).lastTransactionId
+    );
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await write("website_set_text", setText("Four"))).toMatchObject({
+      ok: true,
+      result: { undoAvailable: true },
+    });
+  });
+
+  test("a write right after a restore is not busy, and undo stays unavailable", async () => {
+    const { db, deps, write } = setup();
+    await write("website_set_text", setText("One"));
+    expect(await write("website_restore_snapshot", {})).toMatchObject({
+      ok: true,
+    });
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await readUndoStatus(db.ctx, memoryOrganizationId, deps)).toEqual({
+      ok: true,
+      result: { undoAvailable: false, takenAt: null },
+    });
+    expect(await write("website_set_text", setText("Two"))).toMatchObject({
+      ok: true,
+      result: { undoAvailable: true },
+    });
+    // the next write retook the snapshot from the restored build
+    expect(db.snapshots.get(memoryProjectId)).toMatchObject({
+      baseVersion: 9,
+      agentVersion: 10,
+    });
+  });
+
+  test("a restore whose spent mark is lost leaves the next write busy for the window", async () => {
+    const { db, write } = setup();
+    await write("website_set_text", setText("One"));
+    db.fail("OrganizeosAgentSnapshot:update", { code: "08006" });
+    expect(await write("website_restore_snapshot", {})).toMatchObject({
+      ok: true,
+    });
+    expect(JSON.stringify(logged)).toContain("snapshot_spend_lost");
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await write("website_set_text", setText("Two"))).toEqual({
+      ok: false,
+      code: "busy",
+    });
+    db.advance(2 * MINUTE);
+    expect(await write("website_set_text", setText("Two"))).toMatchObject({
+      ok: true,
+    });
+  });
+});
+
+describe("removing attributes (review finding 7)", () => {
+  test.each([
+    ["class", { reason: "attribute_not_allowed", detail: "class" }],
+    ["onclick", { reason: "attribute_not_allowed", detail: "onclick" }],
+    ["data-foo", { reason: "attribute_not_allowed", detail: "data-foo" }],
+    ["srcset", { reason: "image_source_not_allowed" }],
+  ])("removing %s is refused as setting it is", async (name, refusal) => {
+    const { commits, write } = setup();
+    expect(
+      await write("website_set_attributes", {
+        pageId: "home",
+        elementId: "link",
+        remove: [name],
+      })
+    ).toEqual({ ok: false, code: "invalid_input", ...refusal });
+    expect(commits).toHaveLength(0);
+  });
+
+  test.each(["title", "href"])("removing %s is accepted", async (name) => {
+    const { write } = setup();
+    expect(
+      await write("website_set_attributes", {
+        pageId: "home",
+        elementId: "link",
+        remove: [name],
+      })
+    ).toMatchObject({ ok: true });
+  });
+});
+
+describe("every failure's reason and detail (review finding 2)", () => {
+  const classes = (count: number) =>
+    `<style>${Array.from({ length: count }, (_, index) => `.c${index}{color:red}`).join("")}</style>${Array.from({ length: count }, (_, index) => `<p class="c${index}">x</p>`).join("")}`;
+  const nested = (depth: number) =>
+    `${"<div>".repeat(depth)}x${"</div>".repeat(depth)}`;
+  const cases: Array<
+    [
+      string,
+      AgentWriteRequest["operation"],
+      Record<string, unknown>,
+      ((db: MemoryDb) => void)?,
+    ]
+  > = [
+    [
+      "html_too_large",
+      "website_insert_html",
+      {
+        pageId: "home",
+        parentId: "section",
+        position: 0,
+        html: `<p>${"é".repeat(12_000)}</p>`,
+      },
+    ],
+    [
+      "tag_not_allowed",
+      "website_insert_html",
+      {
+        pageId: "home",
+        parentId: "section",
+        position: 0,
+        html: "<iframe></iframe>",
+      },
+    ],
+    [
+      "style_block_not_allowed",
+      "website_insert_html",
+      {
+        pageId: "home",
+        parentId: "section",
+        position: 0,
+        html: "<style>div{color:red}</style><p>x</p>",
+      },
+    ],
+    [
+      "attribute_not_allowed (hostile name)",
+      "website_set_attributes",
+      {
+        pageId: "home",
+        elementId: "link",
+        set: [{ name: "on click <b>", value: "x" }],
+      },
+    ],
+    [
+      "attribute_not_allowed (hostile remove)",
+      "website_set_attributes",
+      { pageId: "home", elementId: "link", remove: ["on click <b>"] },
+    ],
+    [
+      "attribute_value_not_allowed",
+      "website_set_attributes",
+      {
+        pageId: "home",
+        elementId: "link",
+        set: [{ name: "target", value: "evil" }],
+      },
+    ],
+    [
+      "link_not_allowed",
+      "website_set_attributes",
+      {
+        pageId: "home",
+        elementId: "link",
+        set: [{ name: "href", value: "javascript:x" }],
+      },
+    ],
+    [
+      "image_source_not_allowed",
+      "website_set_attributes",
+      {
+        pageId: "home",
+        elementId: "image",
+        set: [{ name: "src", value: "https://x" }],
+      },
+    ],
+    [
+      "image_not_found",
+      "website_set_attributes",
+      {
+        pageId: "home",
+        elementId: "image",
+        set: [{ name: "src", value: "asset:nope" }],
+      },
+    ],
+    [
+      "style_not_allowed (88-character property)",
+      "website_set_styles",
+      { pageId: "home", elementId: "heading", remove: [`a${"b".repeat(87)}`] },
+    ],
+    [
+      "style_not_allowed",
+      "website_set_styles",
+      { pageId: "home", elementId: "heading", css: "background-image: url(x)" },
+    ],
+    [
+      "state_not_allowed",
+      "website_insert_html",
+      {
+        pageId: "home",
+        parentId: "section",
+        position: 0,
+        html: '<style>.a:nth-child(2){color:red}</style><p class="a">x</p>',
+      },
+    ],
+    [
+      "css_not_allowed",
+      "website_set_styles",
+      {
+        pageId: "home",
+        elementId: "heading",
+        css: "color: red} :root{--x: 1px",
+      },
+    ],
+    [
+      "root_style_not_allowed",
+      "website_insert_html",
+      {
+        pageId: "home",
+        parentId: "section",
+        position: 0,
+        html: "<style>:root{--x:1px}</style><p>x</p>",
+      },
+    ],
+    [
+      "token_exists",
+      "website_insert_html",
+      {
+        pageId: "home",
+        parentId: "section",
+        position: 0,
+        html: '<style>.brand{color:red}</style><p class="brand">x</p>',
+      },
+    ],
+    [
+      "too_many_tokens",
+      "website_insert_html",
+      { pageId: "home", parentId: "section", position: 0, html: classes(31) },
+    ],
+    [
+      "breakpoint_not_found",
+      "website_set_styles",
+      {
+        pageId: "home",
+        elementId: "heading",
+        breakpointId: "nope",
+        css: "color: red",
+      },
+    ],
+    [
+      "too_many_elements",
+      "website_insert_html",
+      {
+        pageId: "home",
+        parentId: "section",
+        position: 0,
+        html: "<i>x</i>".repeat(401),
+      },
+    ],
+    [
+      "too_deep",
+      "website_insert_html",
+      { pageId: "home", parentId: "section", position: 0, html: nested(31) },
+    ],
+    [
+      "element_not_editable",
+      "website_set_attributes",
+      {
+        pageId: "home",
+        elementId: "box",
+        set: [{ name: "title", value: "x" }],
+      },
+    ],
+    [
+      "element_has_children",
+      "website_set_text",
+      { pageId: "home", elementId: "para", text: "x" },
+    ],
+    [
+      "element_holds_data",
+      "website_delete_element",
+      { pageId: "home", elementId: "signup" },
+    ],
+    [
+      "element_holds_code",
+      "website_move_element",
+      { pageId: "home", elementId: "embed", parentId: "homeBody", position: 0 },
+    ],
+    [
+      "parent_holds_text",
+      "website_insert_html",
+      { pageId: "home", parentId: "heading", position: 0, html: "<i>x</i>" },
+    ],
+    ["path_not_allowed", "website_create_page", { name: "x", path: "/s/x" }],
+    ["path_taken", "website_create_page", { name: "x", path: "/about" }],
+    [
+      "change_not_allowed",
+      "website_update_page",
+      { pageId: "about", title: "x" },
+      (db) => {
+        const pages = JSON.parse(row(db).pages) as {
+          pages: Array<{ id: string; title: string }>;
+        };
+        pages.pages.find((page) => page.id === "about")!.title =
+          "$ws$dataSource$pageVar";
+        row(db).pages = JSON.stringify(pages);
+      },
+    ],
+    [
+      "operation_refused",
+      "website_insert_html",
+      { pageId: "home", parentId: "homeBody", position: 99, html: "<p>x</p>" },
+    ],
+    ["nothing_to_restore", "website_restore_snapshot", {}],
+    [
+      "draft_changed",
+      "website_restore_snapshot",
+      {},
+      (db) => {
+        db.snapshots.set(memoryProjectId, {
+          ...(db.snapshots.get(memoryProjectId) ?? {}),
+          projectId: memoryProjectId,
+          buildId: "build-memory",
+          baseVersion: 1,
+          baseTransactionId: null,
+          agentVersion: 2,
+          agentTransactionId: "organizeos-agent:old",
+          pendingTransactionIds: [],
+          actorUserId,
+          clientId: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          pages: row(db).pages,
+          instances: row(db).instances,
+          props: row(db).props,
+          styles: row(db).styles,
+          styleSources: row(db).styleSources,
+          styleSourceSelections: row(db).styleSourceSelections,
+        });
+      },
+    ],
+  ];
+
+  test("every answer's reason is in the contract's list and every detail matches its grammar", async () => {
+    const seen = new Set<string>();
+    for (const [name, operation, args, prepare] of cases) {
+      const { db, write } = setup();
+      prepare?.(db);
+      const answer = (await write(operation, args)) as {
+        ok: boolean;
+        reason?: string;
+        detail?: string;
+      };
+      expect(answer.ok, name).toBe(false);
+      expect(AGENT_REFUSAL_REASONS, name).toContain(answer.reason);
+      if (answer.detail !== undefined) {
+        expect(answer.detail, name).toMatch(AGENT_DETAIL_PATTERN);
+      }
+      expect(name.startsWith(answer.reason!), `${name}: ${answer.reason}`).toBe(
+        true
+      );
+      seen.add(answer.reason!);
+    }
+    // restore_refused is driven in its own tests above; value_not_saved is
+    // never answered (B12) and data_not_allowed cannot come from HTML
+    expect(
+      AGENT_REFUSAL_REASONS.filter((reason) => seen.has(reason) === false)
+    ).toEqual(["data_not_allowed", "value_not_saved", "restore_refused"]);
+  });
+
+  test("hostile names are never echoed", async () => {
+    const { write } = setup();
+    for (const args of [
+      { set: [{ name: "on click <b>", value: "x" }] },
+      { remove: ["on click <b>"] },
+    ]) {
+      expect(
+        await write("website_set_attributes", {
+          pageId: "home",
+          elementId: "link",
+          ...args,
+        })
+      ).toEqual({
+        ok: false,
+        code: "invalid_input",
+        reason: "attribute_not_allowed",
+      });
+    }
+    expect(
+      await write("website_set_styles", {
+        pageId: "home",
+        elementId: "heading",
+        remove: [`a${"b".repeat(87)}`],
+      })
+    ).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "style_not_allowed",
+    });
+  });
+});
+
+describe("the memory store answers as PostgREST and the SQL do (review finding 9)", () => {
+  test("only null is a missing argument; an invalid actor fails the uuid cast when the row is taken", async () => {
+    const { db } = setup();
+    const rpc = (args: Record<string, unknown>) =>
+      db.client.rpc("organizeos_agent_snapshot_prepare", {
+        p_project_id: memoryProjectId,
+        p_expected_version: 7,
+        p_expected_transaction_id: null,
+        p_pending_transaction_id: "organizeos-agent:p",
+        p_actor_user_id: actorUserId,
+        p_client_id: null,
+        ...args,
+      });
+    expect(await rpc({ p_project_id: "" })).toEqual({
+      data: "moved",
+      error: null,
+    });
+    expect(await rpc({ p_project_id: null })).toMatchObject({
+      data: null,
+      error: { code: "22023" },
+    });
+    expect(await rpc({ p_actor_user_id: "not-a-uuid" })).toMatchObject({
+      data: null,
+      error: { code: "22P02" },
+    });
+    expect(db.snapshots.size).toBe(0);
+    expect(await rpc({})).toEqual({ data: "taken", error: null });
+  });
+
+  test("a store failure is an error object, which the engine throws (500)", async () => {
+    const { db, commits, write } = setup();
+    db.fail("rpc:organizeos_agent_snapshot_prepare", {
+      code: "08006",
+      message: "down",
+    });
+    await expect(
+      write("website_set_text", {
+        pageId: "home",
+        elementId: "heading",
+        text: "x",
+      })
+    ).rejects.toMatchObject({ code: "08006" });
+    expect(commits).toHaveLength(0);
   });
 });
