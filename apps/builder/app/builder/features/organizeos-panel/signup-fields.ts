@@ -24,6 +24,10 @@ import {
   getFieldNavigatorLabel,
 } from "@organizeos/site-components/field-template";
 import {
+  passwordFieldTemplate,
+  termsLineTemplate,
+} from "@organizeos/site-components/join-parts-template";
+import {
   type SignupFormResolution,
   isRequiredField,
   resolveSignupForm,
@@ -69,6 +73,8 @@ export const signupFormComponent = `${organizeosNamespace}:SignupForm`;
 export const joinFormComponent = `${organizeosNamespace}:JoinForm`;
 export const fieldComponent = `${organizeosNamespace}:Field`;
 const submitButtonComponent = `${organizeosNamespace}:SubmitButton`;
+export const passwordFieldComponent = `${organizeosNamespace}:PasswordField`;
+export const termsLineComponent = `${organizeosNamespace}:TermsLine`;
 
 /**
  * The root components the Fields logic serves, the publish step's form roots
@@ -200,6 +206,10 @@ export const listRootFields = (
   order: string[];
   bound: Instance["id"][];
   hasSubmit: boolean;
+  /** A Join Form's Password Field is under the root (fork PR 3, P6). */
+  hasPassword: boolean;
+  /** A Join Form's Terms line is under the root. */
+  hasTerms: boolean;
 } => {
   const fieldProps = new Map<Instance["id"], Prop>();
   for (const prop of props.values()) {
@@ -211,10 +221,18 @@ export const listRootFields = (
   const order: string[] = [];
   const bound: Instance["id"][] = [];
   let hasSubmit = false;
+  let hasPassword = false;
+  let hasTerms = false;
   for (const { id } of walkRoot(rootId, instances)) {
     const component = instances.get(id)?.component;
     if (component === submitButtonComponent) {
       hasSubmit = true;
+    }
+    if (component === passwordFieldComponent) {
+      hasPassword = true;
+    }
+    if (component === termsLineComponent) {
+      hasTerms = true;
     }
     if (component !== fieldComponent) {
       continue;
@@ -241,7 +259,7 @@ export const listRootFields = (
       ids.push(id);
     }
   }
-  return { byName, order, bound, hasSubmit };
+  return { byName, order, bound, hasSubmit, hasPassword, hasTerms };
 };
 
 export type FieldRow = {
@@ -349,10 +367,12 @@ export const isSignupDataBound = (
 };
 
 /**
- * The one warning line, in the order the spec gives, or undefined. While
- * bound `data` loads, nothing. With `data` unbound, its own line says so
- * (the Fields row's "No forms data"), and this runs the checks that need no
- * data: with no form picked the org defaults' fields, else the Submit Button.
+ * The one warning line, in the order the spec gives (fork PR 3, P8), or
+ * undefined. While bound `data` loads, nothing. With `data` unbound, its own
+ * line says so (the Fields row's "No forms data"), and this runs the checks
+ * that need no data: with no form picked the org defaults' fields, else the
+ * Submit Button. A Join Form with no form says "No form", since its picker
+ * has no org defaults.
  */
 export const getSignupWarning = ({
   nested,
@@ -362,6 +382,7 @@ export const getSignupWarning = ({
   rootFields,
   failedLoads,
   siteForm = false,
+  lockedFields = [],
   notSaved = false,
   differsElsewhere = false,
 }: {
@@ -370,16 +391,23 @@ export const getSignupWarning = ({
   dataBound: boolean;
   /** The root's computed `data`. */
   data: unknown;
-  resolution: SignupFormResolution;
+  resolution: SignupFormResolution | FormRootResolution;
   rootFields: ReturnType<typeof listRootFields>;
   /** A load the root's `data` reads failed: the record picker says so. */
   failedLoads: boolean;
   /**
    * The root is marked as a site form (fork doc section 9, "Site forms"): its
    * live definition follows the publish, so a field it lacks or requires is
-   * not named (Email excepted, which every form has).
+   * not named, Email and the kind's locked keys (`lockedFields`) excepted.
    */
   siteForm?: boolean;
+  /**
+   * A marked root's kind's locked keys besides Email, with their labels
+   * (Full name on Member signup, Message on Contact us): the platform adds
+   * and requires each, so a root without it is refused on every submit.
+   * Passed in, since F1 may not have loaded.
+   */
+  lockedFields?: ReadonlyArray<{ name: string; label: string }>;
   /** The form's last Lists, Confirm by email or Notify write failed. */
   notSaved?: boolean;
   /** Another site-form root on the same form sends another list. */
@@ -394,6 +422,10 @@ export const getSignupWarning = ({
   }
   const { byName, order, hasSubmit } = rootFields;
   const { fields } = resolution;
+  const join = "join" in resolution && resolution.join;
+  if (resolution.unavailable === "none") {
+    return "No form";
+  }
   if (resolution.unavailable !== undefined || fields === undefined) {
     if (dataBound === false) {
       return hasSubmit ? undefined : "No Submit Button";
@@ -403,14 +435,29 @@ export const getSignupWarning = ({
   if (notSaved) {
     return "Not saved";
   }
-  const missing = fields.find(
-    (field) =>
-      isRequiredField(field) &&
-      byName.has(field.name) === false &&
-      (siteForm === false || field.name === "email")
-  );
+  const email = fields.find((field) => field.name === "email");
+  if (
+    email !== undefined &&
+    isRequiredField(email) &&
+    byName.has("email") === false
+  ) {
+    return `Missing: ${email.label}`;
+  }
+  const missing = siteForm
+    ? lockedFields.find(
+        (field) => field.name !== "email" && byName.has(field.name) === false
+      )
+    : fields.find(
+        (field) => isRequiredField(field) && byName.has(field.name) === false
+      );
   if (missing !== undefined) {
     return `Missing: ${missing.label}`;
+  }
+  if (join && rootFields.hasPassword === false) {
+    return "Missing: Password";
+  }
+  if (join && rootFields.hasTerms === false) {
+    return "Missing: Terms";
   }
   const hasSmsConsent = fields.some(
     (field) => field.consent === "sms" && byName.has(field.name)
@@ -422,8 +469,10 @@ export const getSignupWarning = ({
     return "No Submit Button";
   }
   const known = new Set(fields.map((field) => field.name));
-  const unknown = order.find(
-    (name) => known.has(name) === false && (siteForm === false || name === "")
+  const unknown = order.find((name) =>
+    siteForm
+      ? name === "" || (join && isJoinReservedKey(name))
+      : known.has(name) === false
   );
   if (unknown !== undefined) {
     return `Not in form: ${unknown === "" ? "(blank)" : unknown}`;
@@ -811,3 +860,101 @@ export const changeSignupFieldName = (
       });
     }
   });
+
+/**
+ * Where a Join Form's missing part goes back (fork PR 3, P6): the Password
+ * Field after the `email` Field, else after the last Field; the Terms line
+ * after the first Submit Button, else last in Form Content.
+ */
+const findJoinPartTarget = (
+  rootId: Instance["id"],
+  part: "password" | "terms",
+  instances: Instances,
+  props: Props
+): undefined | { parentInstanceId: Instance["id"]; insertIndex: number } => {
+  const placed = walkRoot(rootId, instances);
+  const after = (found: undefined | Placed) =>
+    found === undefined
+      ? undefined
+      : { parentInstanceId: found.parentId, insertIndex: found.index + 1 };
+  if (part === "password") {
+    const emailIds = new Set(
+      listRootFields(rootId, instances, props).byName.get("email") ?? []
+    );
+    const email = placed.find(({ id }) => emailIds.has(id));
+    if (email !== undefined) {
+      return after(email);
+    }
+    const lastField = placed.findLast(
+      ({ id }) => instances.get(id)?.component === fieldComponent
+    );
+    if (lastField !== undefined) {
+      return after(lastField);
+    }
+  } else {
+    const submit = placed.find(
+      ({ id }) => instances.get(id)?.component === submitButtonComponent
+    );
+    if (submit !== undefined) {
+      return after(submit);
+    }
+  }
+  const children = placed
+    .filter(({ parentId }) => parentId === rootId)
+    .map(({ id }) => instances.get(id) as Instance);
+  const container =
+    children.find((child) => child.label === "Form Content") ?? children[0];
+  if (container === undefined) {
+    return;
+  }
+  return {
+    parentInstanceId: container.id,
+    insertIndex: container.children.length,
+  };
+};
+
+/**
+ * A + on a missing Password or Terms row: the part back where it goes, as
+ * the card lays it out, in one transaction and one undo. Nothing when the
+ * part is already there.
+ */
+export const restoreJoinPart = (
+  rootId: Instance["id"],
+  part: "password" | "terms"
+) => {
+  const label = part === "password" ? "Password" : "Terms";
+  return runStaged(`Cannot add ${label}.`, (accumulator) => {
+    const { instances, props } = getState(accumulator);
+    const present = listRootFields(rootId, instances, props);
+    if (part === "password" ? present.hasPassword : present.hasTerms) {
+      return;
+    }
+    if (isOrganizeosBlocksEnabled() === false) {
+      throw Error(
+        `Cannot add ${label}: ${platformName} blocks are not available for this site yet.`
+      );
+    }
+    const target = findJoinPartTarget(rootId, part, instances, props);
+    if (target === undefined) {
+      throw Error(`Cannot add ${label}.`);
+    }
+    const fragment = localStylesFirst(
+      renderTemplate(
+        part === "password" ? passwordFieldTemplate() : termsLineTemplate(),
+        nanoid
+      )
+    );
+    accumulator.execute({
+      id: "instances.insertFragment",
+      input: {
+        parentInstanceId: target.parentInstanceId,
+        fragment,
+        // reuses the project's tokens as they stand, as a Field's add does
+        conflictResolution: "ours",
+        insertIndex: target.insertIndex,
+      },
+      // the runtime's registry has no OrganizeOS metas (ruling data OQ1)
+      context: { allowLegacyContentModelWarnings: true },
+    });
+  });
+};

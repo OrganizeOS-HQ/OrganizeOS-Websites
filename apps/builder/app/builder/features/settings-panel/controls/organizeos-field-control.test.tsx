@@ -87,7 +87,9 @@ const setProject = (template: JSX.Element, record?: string) => {
   const data = renderData(<$.Body ws:id="bodyId">{template}</$.Body>);
   const props = new Map(data.props);
   const formRoot = [...data.instances.values()].find(
-    (instance) => instance.component === `${ns}:SignupForm`
+    (instance) =>
+      instance.component === `${ns}:SignupForm` ||
+      instance.component === `${ns}:JoinForm`
   );
   if (formRoot !== undefined) {
     props.set("data-prop", {
@@ -249,6 +251,15 @@ describe("the Field's Form field", () => {
     expect(await optionTexts()).toEqual(
       newsletter.fields.map((field) => field.label)
     );
+  });
+
+  // fork PR 3, P8: never Password or Terms, never a reserved name
+  test("inside a Join Form, lists Email and Full name only", async () => {
+    const membership = formsBody.data[2];
+    setProject(organizeosTemplates.JoinForm.template, membership.id);
+    const [fieldId] = selectField("name");
+    await renderFieldControl(fieldId, "name");
+    expect(await optionTexts()).toEqual(["Email", "Full name"]);
   });
 
   test("lists the org defaults' four fields with no form picked", async () => {

@@ -66,6 +66,7 @@ import {
   siteFieldRows,
   formKindOf,
   formStatesFor,
+  lockedFieldsOf,
   matchFieldsToSiteForm,
   pointAtNewSiteForm,
   siteFormRecordOptions,
@@ -533,6 +534,18 @@ describe("crmFormUrl", () => {
     setSignupForm();
     $organizeosSite.set({ ...$organizeosSite.get()!, subdomain: undefined });
     expect(crmFormUrl("form-1")).toBeUndefined();
+  });
+});
+
+describe("lockedFieldsOf", () => {
+  test("each kind's locked keys besides Email, with static labels (PR 3 P8)", () => {
+    expect(lockedFieldsOf("membership")).toEqual([
+      { name: "name", label: "Full name" },
+    ]);
+    expect(lockedFieldsOf("contact-form")).toEqual([
+      { name: "message", label: "Message" },
+    ]);
+    expect(lockedFieldsOf("contact-signup")).toEqual([]);
   });
 });
 

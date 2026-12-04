@@ -364,6 +364,23 @@ const lockedKeysOf = (kind: FormsKind): ReadonlySet<string> =>
         : ["email"]
   );
 
+// The kind's locked keys' labels, static: F1 may not have loaded
+const LOCKED_LABELS: ReadonlyMap<string, string> = new Map([
+  ["email", "Email"],
+  ["message", "Message"],
+  ["name", "Full name"],
+]);
+
+/**
+ * A marked root's kind's locked keys besides Email, with their labels, for
+ * the warning line (fork PR 3, P8): Message on Contact us, Full name on
+ * Member signup.
+ */
+export const lockedFieldsOf = (kind: FormsKind) =>
+  [...lockedKeysOf(kind)]
+    .filter((key) => key !== "email")
+    .map((key) => ({ name: key, label: LOCKED_LABELS.get(key) ?? key }));
+
 /**
  * The Fields list of a site form (spec 9): one row per key under the root,
  * in tree order, its catalog label (else its key), required when any of its

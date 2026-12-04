@@ -29,7 +29,12 @@ import {
   loadFormsAccess,
   loadFormsCatalog,
 } from "~/builder/features/organizeos-panel/form-settings";
-import { removeSignupField } from "~/builder/features/organizeos-panel/signup-fields";
+import {
+  joinFormComponent,
+  listRootFields,
+  removeSignupField,
+  restoreJoinPart,
+} from "~/builder/features/organizeos-panel/signup-fields";
 import {
   addCatalogField,
   catalogAddOptions,
@@ -49,7 +54,8 @@ import { $selectedInstanceDataProp } from "./organizeos-record";
  * shows a lock, no remove, and its toggle pressed and disabled. Add (+) lists
  * the catalog's fields the root lacks, standard first, then Custom. Each
  * change is one build transaction and one undo; the fields reach the live
- * form with the next publish.
+ * form with the next publish. A Join Form's list ends with two rows that are
+ * not Fields, Password and Terms (fork PR 3, P6).
  */
 
 const RowLabel = ({ children }: { children: string }) => {
@@ -71,8 +77,8 @@ export const SiteFieldsControl = ({
   /** The Fields row's warning line, drawn under the list. */
   warning?: ReactNode;
 }) => {
-  useStore($instances);
-  useStore($props);
+  const instances = useStore($instances);
+  const props = useStore($props);
   const project = useStore($project);
   const data = useStore($selectedInstanceDataProp);
   const kind = formKindOf(rootId, data);
@@ -113,6 +119,26 @@ export const SiteFieldsControl = ({
           rows.map((row) => row.key),
           { smsAvailable }
         );
+  // a Join Form's Password and Terms (fork PR 3, P6): never Fields, never
+  // sent; a lock while there, a + to put one back while it is missing
+  const joinParts =
+    instances.get(rootId)?.component === joinFormComponent
+      ? (() => {
+          const { hasPassword, hasTerms } = listRootFields(
+            rootId,
+            instances,
+            props
+          );
+          return [
+            {
+              part: "password" as const,
+              label: "Password",
+              present: hasPassword,
+            },
+            { part: "terms" as const, label: "Terms", present: hasTerms },
+          ];
+        })()
+      : [];
   const canAdd =
     add !== undefined &&
     add.full === false &&
@@ -172,6 +198,37 @@ export const SiteFieldsControl = ({
           ))}
           {placementIndicator}
         </Flex>
+        {joinParts.length > 0 && (
+          <Flex direction="column" css={{ gap: theme.spacing[2], minWidth: 0 }}>
+            {joinParts.map(({ part, label, present }) => (
+              <Flex
+                key={part}
+                data-join-part={part}
+                align="center"
+                css={{ gap: theme.spacing[2], minWidth: 0 }}
+              >
+                <RowLabel>{label}</RowLabel>
+                {present ? (
+                  <Tooltip content="Locked">
+                    <span aria-label="Locked" role="img">
+                      <LockIcon />
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <Tooltip content={`Add ${label}`}>
+                    <SmallIconButton
+                      aria-label={`Add ${label}`}
+                      icon={<PlusIcon />}
+                      onClick={() => {
+                        void restoreJoinPart(rootId, part);
+                      }}
+                    />
+                  </Tooltip>
+                )}
+              </Flex>
+            ))}
+          </Flex>
+        )}
         <DropdownMenu>
           <Tooltip content="Add field">
             <DropdownMenuTrigger asChild disabled={canAdd === false}>

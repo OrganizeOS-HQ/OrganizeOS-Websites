@@ -30,10 +30,7 @@ import {
   LockIcon,
   XCircledFilledIcon,
 } from "@webstudio-is/icons";
-import {
-  parseFormsData,
-  resolveSignupForm,
-} from "@organizeos/site-components/forms-data";
+import { parseFormsData } from "@organizeos/site-components/forms-data";
 import {
   $organizeosSite,
   $propValuesByInstanceSelector,
@@ -48,6 +45,7 @@ import {
   isMarkedSiteForm,
   formStatesFor,
   joinFormStates,
+  lockedFieldsOf,
   matchFieldsToSiteForm,
   pointAtNewSiteForm,
   signupFormStates,
@@ -69,6 +67,7 @@ import {
   listRootFields,
   removeSignupField,
   resolveFormRoot,
+  restoreJoinPart,
   restoreSignupFormData,
   signupFormComponent,
 } from "~/builder/features/organizeos-panel/signup-fields";
@@ -573,7 +572,11 @@ const SignupFieldsControl = ({
   const rootSelector =
     selected?.[0] === rootId ? selected : ([rootId] as InstanceSelector);
 
-  const resolution = resolveSignupForm(computedProps?.get("record"), data);
+  const resolution = resolveFormRoot(
+    instances.get(rootId)?.component,
+    computedProps?.get("record"),
+    data
+  );
   const computedName = getComputedFieldName(
     rootId,
     selected,
@@ -581,10 +584,34 @@ const SignupFieldsControl = ({
     propValues
   );
   const rootFields = listRootFields(rootId, instances, props, computedName);
-  const rows =
+  const fieldRows =
     resolution.fields === undefined
       ? []
       : getFieldRows(resolution.fields, rootFields.byName);
+  // An unmarked Join Form's list (fork PR 3, P7): Email, Password, the form's
+  // fields, Terms; Password and Terms locked while there, and checking one
+  // that is missing puts it back.
+  const rows: Array<
+    | { kind: "field"; row: (typeof fieldRows)[number] }
+    | { kind: "part"; part: "password" | "terms"; label: string; on: boolean }
+  > = fieldRows.map((row) => ({ kind: "field", row }));
+  if (resolution.join && resolution.fields !== undefined) {
+    const email = rows.findIndex(
+      (entry) => entry.kind === "field" && entry.row.name === "email"
+    );
+    rows.splice(email + 1, 0, {
+      kind: "part",
+      part: "password",
+      label: "Password",
+      on: rootFields.hasPassword,
+    });
+    rows.push({
+      kind: "part",
+      part: "terms",
+      label: "Terms",
+      on: rootFields.hasTerms,
+    });
+  }
   // a block marked as a site form draws its own list (fork doc section 9)
   const site = useStore($organizeosSite);
   const siteForms = site?.siteFormsEnabled === true;
@@ -599,6 +626,7 @@ const SignupFieldsControl = ({
     rootFields,
     failedLoads: failedLoads.length > 0,
     siteForm: marked,
+    lockedFields: marked ? lockedFieldsOf(formKindOf(rootId, data)) : [],
     notSaved:
       siteForms && typeof record === "string" && unsaved.has(record.trim()),
     differsElsewhere: marked && fieldsDifferElsewhere(rootId),
@@ -659,7 +687,30 @@ const SignupFieldsControl = ({
     <Flex direction="column" gap="1">
       <VerticalLayout label={<BaseLabel>Fields</BaseLabel>}>
         <Flex direction="column" css={{ gap: theme.spacing[3], minWidth: 0 }}>
-          {rows.map((row) => {
+          {rows.map((entry) => {
+            if (entry.kind === "part") {
+              return (
+                <CheckboxAndLabel
+                  key={`part:${entry.part}`}
+                  css={{ minWidth: 0 }}
+                >
+                  <Checkbox
+                    id={`${id}:part:${entry.part}`}
+                    checked={entry.on}
+                    disabled={entry.on}
+                    onCheckedChange={(checked) => {
+                      if (checked === true) {
+                        void restoreJoinPart(rootId, entry.part);
+                      }
+                    }}
+                  />
+                  <TruncatedLabel htmlFor={`${id}:part:${entry.part}`}>
+                    {entry.label}
+                  </TruncatedLabel>
+                </CheckboxAndLabel>
+              );
+            }
+            const { row } = entry;
             const field = resolution.fields?.find(
               (item) => item.name === row.name
             );
