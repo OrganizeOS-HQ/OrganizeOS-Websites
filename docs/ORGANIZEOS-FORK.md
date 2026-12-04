@@ -654,6 +654,41 @@ can be merged with minimal conflict.
   In the package: look A, the cards `SignupFormCard` and `ContactFormCard` in
   `signup-form.template.tsx` (exported from `templates.ts`) and their tokens
   "OS Form Card" and "OS Form Intro" in `shared/form-tokens.ts`.
+- **Join Form (§9, "Join Form").** In the package, `src/join/`:
+  `join-form.tsx` and `join-form.ws.ts`, `password-field.tsx` and
+  `password-field.ws.ts`, `terms-line.tsx` and `terms-line.ws.ts`, `states.ts`
+  (the states, the endpoint's path, the limits, the reserved names and the
+  Terms links), `body.ts` (`buildJoinBody`), `forms-data.ts`
+  (`resolveJoinForm`, `passwordFieldConfig`) and `join-parts.template.tsx`
+  (`passwordFieldTemplate`, `termsLineTemplate`), with their tests; the
+  template `src/join-form.template.tsx` (`joinFormCardTemplate`, exported from
+  `templates.ts`); one marked line each in `components.ts` and `metas.ts` for
+  the three components; the `./join-forms-data` and `./join-parts-template`
+  subpaths in `package.json` (the parts template is template-only: nothing a
+  published site's copy of the package reaches imports it); in `form/context.ts`, `minLength` on a field's
+  config, the `terms` part kind and a part's `element`; in `signup/field.tsx`,
+  the password input and `FieldContext`, now exported; in
+  `signup-form.template.tsx`, the card's helpers (`cardField`, `box`,
+  `errorBox`, `contentShow`, `cardInputStyle`), now exported; and in
+  `org-script.ts`, the Join Form on `recordDataComponents` and
+  `plainDataActionProps` (§10). The fixtures
+  `src/__fixtures__/member-signups/*.json` (a request for a form, one with a
+  share code, and a response per outcome and error), described in
+  `src/__fixtures__/README.md`. The builder's half: `JoinForm` in
+  `organizeosBlockData` and `siteFormCards` in
+  `features/organizeos-panel/insert-organizeos-block.ts`; in
+  `features/organizeos-panel/components-section.tsx`, the Forms group's list,
+  `formsLabels` and `siteFormCards`; in
+  `features/organizeos-panel/site-form-insert.ts`, the `siteFormInserts` entry
+  and each card's default intro; in `features/organizeos-panel/site-forms.ts`,
+  `formKindOf`, `formStatesFor` and `lockedFieldsOf`; in
+  `features/organizeos-panel/signup-fields.ts`, `resolveFormRoot`,
+  `restoreJoinPart` and the warning lines; the Password and Terms rows in
+  `settings-panel/controls/organizeos-site-fields.tsx`, and the State row, the
+  checkbox list and the Form row's resolution in `organizeos-controls.tsx`;
+  `JoinForm` in `recordPickers` in `organizeos-record.tsx`; and
+  `formRootComponents` and the root's fallback name in
+  `shared/organizeos-site-forms.ts`.
 - **Asset storage and serving (§4).** `shared/asset-response.server.ts`, with
   `shared/asset-response.server.test.ts` and `shared/cgi-routes.server.test.ts`;
   the three `routes/cgi.*` loaders; the content route's marked block in
@@ -1613,6 +1648,11 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
     an insert, a template or the Form row created in the CRM from the
     builder, carries the builder-only root prop `siteForm` (its form's kind);
     only a marked block is staged at publish (§5, "Site forms at publish").
+    The form roots are the Signup Form and the Join Form (Member signup, kind
+    `membership`; a Join Form is `membership` whatever its mark or record, and
+    a Signup Form is never). The Join Form's Password Field and Terms line are
+    never collected: they are not Fields, are not sent at publish, and no key
+    named `password` or `website` becomes a Field under a Join Form.
     Its Fields carry their definition as props, `fieldType`, `options` and
     `required`, drawn by no Settings row. On the canvas and in the preview a
     site form's Field with props renders from them, whether or not the live
@@ -1797,6 +1837,114 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
   Options renders only checkboxes and radios, so some of these instances match
   nothing today; the three parts carry the same three, so a designer finds the
   same ones in each.
+- **Join Form** is the root of the Member signup block. It renders the
+  `<form>`, finds its membership form by its `record` prop (a form id) in its
+  `data` prop (the Forms body, bound at insert as the Signup Form's), and on a
+  published page posts what its parts collect to
+  `POST /api/public/site/v1/member-signups`. It has no org defaults: with no
+  `record`, no `data`, a form that is not in it or a form that is not a
+  membership form, a submit reports Unavailable and posts nothing. The form is
+  read by `resolveJoinForm` (`join/forms-data.ts`, exported as
+  `@organizeos/site-components/join-forms-data` with `joinFormStates` and
+  `reservedFieldNames`): Email, the Password, then the form's own fields minus
+  `email`, `password` and `website`. Its builder-only `siteForm` prop marks a
+  block that uses a site form, as the Signup Form's does (see Site forms
+  above).
+  - **Parts.** The Signup Form's **Field** (with **Field Label**, **Field
+    Input** and **Field Message**) and **Submit Button** work unchanged. Two
+    parts are its own. **Password Field** is a Field fixed to `password`: it
+    gives its Label, Input and Message its own config, whatever the Forms data
+    says, so its input is a required `type="password"` input of 8 to 200
+    characters with `autocomplete="new-password"` even while the data loads or
+    fails. It takes no form field: a `field`, `fieldType`, `options` or
+    `required` pasted onto it reaches neither the page nor the config, and its
+    input never carries a value into the build or the server-rendered page.
+    **Terms line** is a paragraph whose sentence is fixed ("By joining, you
+    agree to the Terms of Service and have read the Privacy Policy.") and
+    whose two links are fixed to `https://app.organizeos.org/terms` and
+    `https://app.organizeos.org/privacy`, opened in a new tab; it ignores
+    children and a `href`, and the designer styles the line while the links
+    inherit. It registers with its root, which never posts while the line is
+    missing or not visible, since `accept_terms: true` in the body stands for
+    the line the visitor saw. A submit also reports Unavailable and posts
+    nothing when an input is missing for Email, the Password or a required
+    field of the form.
+  - **States** are `initial`, `submitting`, `confirm-email` (shown as Check
+    email), `invite-only`, `error` and `unavailable`, on the root's `state`
+    prop and its `onStateChange` action, as the Signup Form's. The canvas and
+    the preview never post.
+  - **What a submit does.** The body is built by `buildJoinBody`
+    (`join/body.ts`), and only from the form's definition: a Field kept on the
+    canvas but not yet published is not sent. The password goes in `password`
+    and never in `fields`; the Password Field and the Terms line are never
+    collected as Fields. See the platform contract below for the body and the
+    answers. `check_email` shows Check email, and with After submit set to
+    page it goes to the Page prop's page instead. `invite_only` shows Invite
+    only. `invalid_password` shows the password rules on the Password Field's
+    message, and `invalid_field` with a field shows a message on that field's
+    Field Message. Any other error, `not_found`, `unavailable` and
+    `rate_limited` included, shows Error; an outcome the build does not know
+    shows Check email, so a frozen build survives new answers. The block
+    reports Unavailable itself, before posting, for the cases above. A block that is refused with
+    `invalid_request` asks once more without a share code, as the other forms
+    do.
+  - **Several per page.** Each Join Form keeps its own state and its own
+    parts, and registers its Terms line with its own root, so two on a page
+    do not read each other. Roots on one site form are checked together at
+    publish, as the Signup Form's are (Site forms, above).
+  - **In the builder** (Member signup is offered only with
+    `ORGANIZEOS_SITE_FORMS` on, §3).
+    - **The insert** creates a site membership form (F3) from the card's
+      Fields, Full name (`name`) and Email (`email`), both required, and marks
+      the root and sets its `record`, as the other Forms inserts do. Password
+      and Terms are never sent. A project with the switch off offers no Member
+      signup and refuses an insert of its key; a Join Form already in a
+      project renders and publishes as any block does.
+    - **Settings.** The rows are Form, State, Fields and After submit
+      (`organizeos-controls.tsx`). Form lists only membership forms, with no
+      Org defaults and the placeholder "Select a form": the membership site
+      forms first, then the CRM's membership forms, then New form. State lists
+      the six states above, with Invite only (a lock icon); the list follows
+      the root's component, so a Signup Form never shows it. Fields is the
+      site form's list (`organizeos-site-fields.tsx`) with two more rows after
+      the Field rows, **Password** and **Terms**, which are not Fields: neither
+      can be dragged, made required or removed, and neither is sent at
+      publish. While its part is under the root a row shows its label and a
+      lock; with the part deleted from the navigator, the row shows a + ("Add
+      Password", "Add Terms") that puts the part back in one transaction and
+      one undo (`restoreJoinPart`): the Password Field after the `email`
+      Field, else after the last Field; the Terms line after the first Submit
+      Button, else last in Form Content. There are no Lists, Confirm by email
+      or Notify rows. An unmarked Join Form on a CRM membership form keeps the
+      checkbox list, with Password and Terms rows that put the part back.
+      Reserved names never become Fields under a Join Form: no Fields-logic
+      write makes a Field keyed `password` or `website`, so the Password Field
+      is the only password input.
+    - **The warning lines** read the root through `resolveFormRoot`, which
+      calls `resolveSignupForm` or `resolveJoinForm`. A Join Form with no
+      `record` shows "No form". The Missing lines follow Email, then, on a
+      marked root, each of the kind's locked keys with no Field, given by
+      `lockedFieldsOf` and static labels because the catalog may not have
+      loaded (Full name on Member signup), then "Missing: Password" and
+      "Missing: Terms". This rule also applies to a marked Contact us root,
+      whose Message is now named: the shipped panel named only Email.
+- The **Member signup template** (`src/join-form.template.tsx`, the template
+  `JoinForm`, `joinFormCardTemplate`; label "Join Form", description "Member
+  signups, in a card") is look A's card (see Look A above). Its root's
+  navigator name is "Member signup" and it binds `state` to a `formState`
+  variable and `onStateChange` to set it. The root wears "OS Form Card"; an
+  `h2` "Become a member" and an intro "Join us." sit above Form Content, and
+  the insert fills the intro with "Join {org name}." when the name is known.
+  Form Content holds Full name (`name`, required) and Email (`email`,
+  required) as site Fields, the Password Field (label "Password"), the Error
+  box, the Submit Button "Join" at full width and 48px tall, and then the Terms
+  line under the button. The state boxes are Check your email ("Check your
+  email to finish joining."), Invite only ("This organization takes new members
+  by invitation only.") and Unavailable ("Joining is not available right
+  now."). The Password Field's and the Terms line's trees are
+  `passwordFieldTemplate` and `termsLineTemplate` (`join/join-parts.template.tsx`,
+  exported as `@organizeos/site-components/join-parts-template`), so the card
+  and the builder's "put it back" are the same trees.
 - The canvas and the preview never post. On the canvas a root draws a warning
   on itself for a missing part (an email Field, a Submit Button, a Field for a
   required form field), a Field naming a field its form lacks, a form inside
@@ -1855,11 +2003,13 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
   shows only the XML and data categories. The Sections blocks and Rich Text
   read no platform data of their own, so their inserts bind nothing (Rich
   Text has no entry in `organizeosBlockData`). With the site forms switch on
-  (§9, "Site forms"), Signups gives way to a **Forms** group of three
+  (§9, "Site forms"), Signups gives way to a **Forms** group of four
   inserts, named as people ask for them: "Email & SMS updates"
-  (`SignupFormCard`), "Email bar" (`SignupFormInline`) and "Contact us"
-  (`ContactFormCard`); off, the section is as above and the card keys are
-  neither listed nor inserted.
+  (`SignupFormCard`), "Email bar" (`SignupFormInline`), "Contact us"
+  (`ContactFormCard`) and, listed last, "Member signup" (`JoinForm`); off, the
+  section is as above and the card keys, Member signup's included, are
+  neither listed nor inserted (`siteFormCards`, which also keeps them out of
+  "More" and Find components).
 - **The Signup Form's Settings** (`settings-panel/controls/organizeos-controls.tsx`,
   behind the one marked branch in `combined.tsx`, before the json control,
   which asks `getOrganizeosControl` for a control by component and prop and
@@ -1965,7 +2115,11 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
       the root has none of, standard first, then Custom, a consent field only
       when the org can text (F0); it is disabled until the catalog loads, at
       20 Fields, or with nothing left. The warning line leaves out "Missing"
-      (but Email) and "Not in form" (but a blank Field), and adds, after
+      except Email and, on a marked root, each of the kind's other locked keys
+      (Full name on Member signup, Message on Contact us; "Missing" names the
+      first of them with no Field, after Email), and "Not in form" except a
+      blank Field (and, on a Join Form, a Field keyed with a reserved name,
+      `password` or `website`), and adds, after
       "Form not found", "Not saved" and, last, "Fields differ on another
       page" (another marked root on the form sends another list); an
       unbound `data` shows the "No forms data. Reconnect" line as below. An
@@ -4294,7 +4448,18 @@ and Contact (`/contact`, with no form).
   `ended` shows Error for it. The platform answers a repeat RSVP as it would a
   new one, so the page tells a holder and a stranger nothing different, but
   for the contact-cap window under RSVP Form below.
-- In both bodies, `referral_code` is the visit's share code, sent only when
+- `POST /api/public/site/v1/member-signups`, on the same terms (same origin,
+  JSON, the org from the host). The body is
+  `{ form_id, email, password, fields, page_path, accept_terms, website,
+  referral_code? }`: `fields` holds the form's own field names and never
+  `email` or `password`, `accept_terms` is `true`, and `website` is the
+  honeypot. The answer is `{ outcome: "check_email" }` or `{ error, field? }`:
+  `invite_only`, `invalid_password`, `invalid_field`, `invalid_request`,
+  `not_found`, `rate_limited` and `unavailable`. The block maps an outcome it
+  does not know to Check email and an error it does not know to Error, so a
+  frozen build survives new answers. The fixtures are
+  `src/__fixtures__/member-signups/`.
+- In these bodies, `referral_code` is the visit's share code, sent only when
   well-formed; the platform ignores a malformed one and answers the same with
   or without it, and a block that is refused with `invalid_request` asks once
   more without it.
@@ -4699,7 +4864,7 @@ below): an embed's script runs on the published site, never in the builder.
 - **Unsafe addresses.** An address whose scheme is not `http`, `https`,
   `mailto`, `tel` or `sms` in `href`, `xlink:href`, `src`, `action`,
   `formaction`, or `data` wherever it can reach an `object` (every holder but
-  Collection, Signup Form, RSVP Form and a `ws:element` that is not an
+  Collection, Signup Form, RSVP Form, Join Form and a `ws:element` that is not an
   `object`), whatever the value's shape, on any element, a bound one whose
   fixed start does not decide its scheme, and a page or project redirect to
   one. The sites' React writes an address as it is, and a click, a frame, a
@@ -5390,7 +5555,7 @@ action is held to its own rule (Actions, below), and an animation's
 settings (`animationAction`, an object) are judged by their value, so the
 OrganizeOS Animation Group (`AnimateChildren`) keeps its `action`. `data` is an address only on
 an `object`, so it is decided by its holder, never by the value's shape:
-Collection, Signup Form and RSVP Form hold records in it, and on a
+Collection, Signup Form, RSVP Form and Join Form hold records in it, and on a
 `ws:element` that is not an `object` it is a plain attribute, so they keep
 it whatever it holds, and every other holder is held to the rule
 (`recordDataHolder`). `srcdoc` never ships, in any spelling: its markup runs in
@@ -5412,7 +5577,7 @@ published site only when `actionMayRun` (`org-script.ts`) passes it, given the
 build's instances, page roots and data sources. A component may call an action
 without a click, so the rule does not rest on one. It lists args only on a prop
 through which its component passes plain data (a form's `onStateChange` on
-Resource Form, Webhook Form, Signup Form and RSVP Form, a Resource Form's
+Resource Form, Webhook Form, Signup Form, RSVP Form and Join Form, a Resource Form's
 `onProgressChange` and `onResultChange`, and Rotation Control's `onValueChange`,
 `plainDataActionProps`), names only variables and Resources in scope (the
 holder's own, an ancestor's on every path from a page root, or a global one),
@@ -5910,6 +6075,7 @@ where p."isDeleted" = false
                  ('Form', 'onStateChange'),
                  ('@organizeos/site-components:SignupForm', 'onStateChange'),
                  ('@organizeos/site-components:RsvpForm', 'onStateChange'),
+                 ('@organizeos/site-components:JoinForm', 'onStateChange'),
                  ('@organizeos/site-components:RotationControl', 'onValueChange')))
        or c.target is null
        or not (c.value ~ '^(\$ws\$dataSource\$[A-Za-z0-9_]+|"[^"\\]*"|-?(0|[1-9][0-9]*)(\.[0-9]+)?|true|false|null|undefined)$'
