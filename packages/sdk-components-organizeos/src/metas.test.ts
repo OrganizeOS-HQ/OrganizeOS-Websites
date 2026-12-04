@@ -341,6 +341,7 @@ test("templates", () => {
     "SignupFormInline",
     "SignupFormCard",
     "ContactFormCard",
+    "JoinForm",
     "EventList",
     "EventCard",
     "RsvpForm",
@@ -366,6 +367,10 @@ test("templates", () => {
   expect(templates.ContactFormCard.description).toBe(
     "Name, email and message, in a card"
   );
+  // Member signup (builder forms spec 10): the Join Form's one template
+  expect(templates.JoinForm.label).toBe(metas.JoinForm.label);
+  expect(templates.JoinForm.label).toBe("Join Form");
+  expect(templates.JoinForm.description).toBe("Member signups, in a card");
   expect(templates.DonationForm.label).toBe("Donation Form");
   expect(templates.DonationForm.description).toBe("Takes a gift on the page");
   expect(templates.GoalProgress.label).toBe("Goal Progress");

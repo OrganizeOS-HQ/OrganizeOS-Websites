@@ -2,6 +2,7 @@ export { meta as SignupForm } from "./signup-form.template";
 export { inlineMeta as SignupFormInline } from "./signup-form.template";
 export { cardMeta as SignupFormCard } from "./signup-form.template";
 export { contactCardMeta as ContactFormCard } from "./signup-form.template";
+export { meta as JoinForm } from "./join-form.template";
 export { meta as EventList } from "./event-list.template";
 export { meta as EventCard } from "./event-card.template";
 export { meta as RsvpForm } from "./rsvp-form.template";

@@ -35,7 +35,7 @@ import {
 // the form's content, where the visitor is looking when it shows.
 
 /** The Error box; in the inline row, a full line under the row. */
-const errorBox = (formState: Variable, { inline = false } = {}) => (
+export const errorBox = (formState: Variable, { inline = false } = {}) => (
   <ws.element
     ws:tag="div"
     ws:label="Error"
@@ -88,7 +88,8 @@ const stateBoxes = (formState: Variable) => [
   </ws.element>,
 ];
 
-const contentShow = (formState: Variable) =>
+/** Form Content shows in the states that keep the form in view. */
+export const contentShow = (formState: Variable) =>
   expression`${formState} === 'initial' || ${formState} === 'submitting' || ${formState} === 'error'`;
 
 // `heading` and `submit` are a site template's text for the form's heading
@@ -257,7 +258,7 @@ export const inlineMeta: TemplateMeta = {
  */
 type CardKind = "updates" | "contact";
 
-type CardField = SiteFieldTemplateField & { half?: boolean };
+export type CardField = SiteFieldTemplateField & { half?: boolean };
 
 const cardCopy: Record<
   CardKind,
@@ -306,7 +307,8 @@ const cardCopy: Record<
 const softenedEdge =
   "color-mix(in srgb, var(--text, #18181b) 70%, var(--base, #ffffff))";
 
-const cardInputStyle = css`
+/** A card input's size, corners and softened edge (spec 5.2). */
+export const cardInputStyle = css`
   min-height: 44px;
   border-radius: 8px;
   border-top-color: ${softenedEdge};
@@ -315,7 +317,8 @@ const cardInputStyle = css`
   border-left-color: ${softenedEdge};
 `;
 
-const cardField = ({ half = false, ...field }: CardField) => {
+/** A card's site form Field: the full row, or half of one (`half`). */
+export const cardField = ({ half = false, ...field }: CardField) => {
   const element = fieldTemplate({ ...field, siteForm: true });
   const parts = Children.map(element.props.children, (part) =>
     isValidElement(part) && part.type === organizeos.FieldInput
@@ -341,7 +344,8 @@ const cardField = ({ half = false, ...field }: CardField) => {
   );
 };
 
-const box = (
+/** A state box after the card's Form Content. */
+export const box = (
   show: ReturnType<typeof expression>,
   label: string,
   text: string,

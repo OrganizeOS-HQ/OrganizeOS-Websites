@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import {
   encodeDataSourceVariable,
@@ -621,3 +622,36 @@ describe("the card templates", () => {
     expect(words(contact)).not.toHaveProperty("Check your email");
   });
 });
+
+// The Member signup card reuses the card's pieces (builder forms plan
+// 2026-11-15, Task 3): the shipped templates' fragments are pinned by the
+// sha256 of their JSON, taken before that refactor, so sharing the pieces
+// changes no byte of their output.
+test.each([
+  [
+    "Signup Form",
+    meta,
+    "e37b4471b8887099a8ef09491940836182740687a73abdb9f62965740a85f0e1",
+  ],
+  [
+    "Signup Form, inline",
+    inlineMeta,
+    "7616362dfd952432ef0a6e1a57abad3ce27d2f933ffa9e9cf6830d3c3b5b5704",
+  ],
+  [
+    "Signup Form, card",
+    cardMeta,
+    "8275bbd879e94675efd0886e088521f56cc2aa1fec2e2cc10528452e9d520296",
+  ],
+  [
+    "Signup Form, contact",
+    contactCardMeta,
+    "1f8ea4fb5f0d8f692659468ded58f155d8b74f64fb9054da58131baff8d023e1",
+  ],
+])(
+  "the %s template renders the fragment it always has",
+  (_label, template, sha256) => {
+    const json = JSON.stringify(renderTemplate(template.template));
+    expect(createHash("sha256").update(json).digest("hex")).toBe(sha256);
+  }
+);
