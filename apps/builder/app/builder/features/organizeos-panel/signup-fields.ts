@@ -26,7 +26,12 @@ import {
 import {
   type SignupFormResolution,
   isRequiredField,
+  resolveSignupForm,
 } from "@organizeos/site-components/forms-data";
+import {
+  reservedFieldNames,
+  resolveJoinForm,
+} from "@organizeos/site-components/join-forms-data";
 import { formRootComponents } from "~/shared/organizeos-site-forms";
 import { builderApi } from "~/shared/builder-api";
 import { platformName } from "~/shared/branding";
@@ -61,6 +66,7 @@ import { updateWebstudioDataStaged } from "./staged-data";
 export type FormField = NonNullable<SignupFormResolution["fields"]>[number];
 
 export const signupFormComponent = `${organizeosNamespace}:SignupForm`;
+export const joinFormComponent = `${organizeosNamespace}:JoinForm`;
 export const fieldComponent = `${organizeosNamespace}:Field`;
 const submitButtonComponent = `${organizeosNamespace}:SubmitButton`;
 
@@ -69,6 +75,52 @@ const submitButtonComponent = `${organizeosNamespace}:SubmitButton`;
  * (shared/organizeos-site-forms.ts); the Join Form adds its root there.
  */
 export { formRootComponents };
+
+/**
+ * A form root's form as the Fields logic reads it (fork PR 3, P7): a Signup
+ * Form's through resolveSignupForm, a Join Form's through resolveJoinForm.
+ * A Join Form's `fields` are Email and its form's own fields: never the
+ * password, never a reserved name (P8), so no path makes a Field of one.
+ * `unavailable: "none"` is a Join Form with no form, which has no org
+ * defaults.
+ */
+export type FormRootResolution = {
+  formId: string | undefined;
+  fields: readonly FormField[] | undefined;
+  unavailable: undefined | "none" | "data" | "record" | "kind";
+  site: boolean;
+  /** Whether the root is a Join Form. */
+  join: boolean;
+};
+
+export const resolveFormRoot = (
+  component: undefined | string,
+  record: unknown,
+  data: unknown
+): FormRootResolution => {
+  if (component !== joinFormComponent) {
+    return { ...resolveSignupForm(record, data), join: false };
+  }
+  const resolution = resolveJoinForm(record, data);
+  const email = resolution.fields?.find((field) => field.name === "email");
+  return {
+    formId: resolution.formId,
+    fields:
+      resolution.formFields === undefined
+        ? undefined
+        : [...(email === undefined ? [] : [email]), ...resolution.formFields],
+    unavailable: resolution.unavailable,
+    site: resolution.site,
+    join: true,
+  };
+};
+
+/**
+ * The keys a Join Form's writes never make a Field of: the password and the
+ * honeypot, and, where the write is not the Fields list's own, Email.
+ */
+export const isJoinReservedKey = (key: string) =>
+  key !== "email" && reservedFieldNames.has(key);
 
 // Every root that gives its Fields a form: a Field belongs to the closest one,
 // so the walk below a root stops at another.
@@ -655,10 +707,19 @@ export const changeSignupForm = (
         input: { deletions: [{ instanceId: rootId, name: "siteForm" }] },
       });
     }
+    // a Join Form's Email, Password and Terms are never added or removed
+    // here (11-06 T8), nor a Field keyed with a reserved name (P8)
+    const join =
+      getState(accumulator).instances.get(rootId)?.component ===
+      joinFormComponent;
     insertFieldsMutable(
       accumulator,
       rootId,
-      (newFields ?? []).filter(isRequiredField),
+      (newFields ?? []).filter(
+        (field) =>
+          isRequiredField(field) &&
+          (join === false || reservedFieldNames.has(field.name) === false)
+      ),
       computedName
     );
   });

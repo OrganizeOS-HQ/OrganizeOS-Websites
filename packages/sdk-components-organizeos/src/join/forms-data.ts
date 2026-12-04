@@ -7,8 +7,12 @@ import {
   reservedFieldNames,
 } from "./states";
 
-// the builder's State row reads them through this subpath
-export { joinFormStates, type JoinFormState } from "./states";
+// the builder's State row and Fields logic read them through this subpath
+export {
+  joinFormStates,
+  reservedFieldNames,
+  type JoinFormState,
+} from "./states";
 
 /**
  * The Password Field's config, the same whatever the Forms data says: the

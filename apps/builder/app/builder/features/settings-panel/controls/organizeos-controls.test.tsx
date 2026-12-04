@@ -93,7 +93,8 @@ registerComponentLibrary({
 
 const ns = "@organizeos/site-components";
 const signupForm = `${ns}:SignupForm`;
-const [newsletter, contactForm] = formsBody.data;
+const joinForm = `${ns}:JoinForm`;
+const [newsletter, contactForm, membershipForm] = formsBody.data;
 
 // Radix's ScrollArea and the select observe their size
 class FakeResizeObserver {
@@ -117,10 +118,14 @@ const settle = () =>
  * A Signup Form whose `data` is bound to a variable holding the Forms body and
  * whose form is Newsletter.
  */
-const setProject = (template = organizeosTemplates.SignupForm.template) => {
+const setProject = (
+  template = organizeosTemplates.SignupForm.template,
+  record: string = newsletter.id
+) => {
   const data = renderData(<$.Body ws:id="bodyId">{template}</$.Body>);
   const formRoot = [...data.instances.values()].find(
-    (instance) => instance.component === signupForm
+    (instance) =>
+      instance.component === signupForm || instance.component === joinForm
   ) as Instance;
   const props = new Map(data.props);
   for (const prop of [
@@ -136,7 +141,7 @@ const setProject = (template = organizeosTemplates.SignupForm.template) => {
       instanceId: formRoot.id,
       name: "record",
       type: "string",
-      value: newsletter.id,
+      value: record,
     },
   ] satisfies Prop[]) {
     props.set(prop.id, prop);
@@ -257,6 +262,17 @@ describe("getOrganizeosControl", () => {
     expect(kind(signupForm, "action")).toBe("signup-after-submit");
     expect(kind(signupForm, "actionPage")).toBe("hidden");
     expect(kind(signupForm, "id")).toBeUndefined();
+  });
+
+  // fork PR 3, Task 6
+  test("the Join Form's rows are the Signup Form's, actionPage and siteForm hidden", () => {
+    expect(kind(joinForm, "record")).toBe("signup-record");
+    expect(kind(joinForm, "state")).toBe("signup-state");
+    expect(kind(joinForm, "data")).toBe("signup-fields");
+    expect(kind(joinForm, "action")).toBe("signup-after-submit");
+    expect(kind(joinForm, "actionPage")).toBe("hidden");
+    expect(kind(joinForm, "siteForm")).toBe("hidden");
+    expect(kind(`${ns}:PasswordField`, "id")).toBeUndefined();
   });
 
   test("a root's siteForm and a Field's fieldType, options and required have no row", () => {
@@ -908,6 +924,109 @@ describe("the Signup Form's Settings", () => {
     const rootId = setProject();
     const host = await renderPanel(rootId, 240);
     // with Page, the widest state of the panel
+    await userEvent.click(
+      Array.from(host.querySelectorAll("label")).find(
+        (label) => label.textContent === "Page"
+      ) as HTMLLabelElement
+    );
+    await settle();
+    const { right } = host.getBoundingClientRect();
+    const controls = host.querySelectorAll("[data-organizeos-control]");
+    expect(controls).toHaveLength(4);
+    const overflowing = Array.from(controls)
+      .flatMap((control) => Array.from(control.querySelectorAll("*")))
+      .filter((element) => element.getBoundingClientRect().right > right + 0.5);
+    expect(
+      overflowing.map((element) => element.outerHTML.slice(0, 80))
+    ).toEqual([]);
+  });
+});
+
+// fork PR 3 (plan 2026-11-15-builder-forms-fork-p3, Task 6, P4, P5)
+describe("the Join Form's Form and State rows", () => {
+  const joinProject = (siteFormsEnabled = false) => {
+    const rootId = setProject(
+      organizeosTemplates.JoinForm.template,
+      membershipForm.id
+    );
+    $organizeosSite.set({ ...$organizeosSite.get()!, siteFormsEnabled });
+    return rootId;
+  };
+  const stateLabels = (host: HTMLElement) =>
+    Array.from(
+      host.querySelectorAll(
+        '[role="radio"][aria-label], [role="group"] button'
+      ),
+      (button) => button.getAttribute("aria-label")
+    ).filter((label) => label !== null);
+  const joinStates = [
+    "Initial",
+    "Submitting",
+    "Check email",
+    "Invite only",
+    "Error",
+    "Unavailable",
+  ];
+
+  test("reads Form, State, Fields and After submit in that order", async () => {
+    const host = await renderPanel(joinProject());
+    const positions = ["Form", "State", "Fields", "After submit"].map((label) =>
+      Array.from(host.querySelectorAll("*")).findIndex(
+        (element) =>
+          element.children.length === 0 && element.textContent === label
+      )
+    );
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(host.textContent).toContain("Join us");
+    expect(host.textContent).not.toContain("Org defaults");
+  });
+
+  test.each([false, true])(
+    "State shows the Join Form's six buttons, Invite only among them, with the switch %s",
+    async (siteFormsEnabled) => {
+      const host = await renderPanel(joinProject(siteFormsEnabled));
+      expect(stateLabels(host)).toEqual(joinStates);
+      const invite = host.querySelector('[aria-label="Invite only"]');
+      expect(invite?.querySelector("svg")).not.toBeNull();
+    }
+  );
+
+  test.each([false, true])(
+    "a Signup Form's State keeps its six shipped states, with the switch %s",
+    async (siteFormsEnabled) => {
+      setProject();
+      $organizeosSite.set({ ...$organizeosSite.get()!, siteFormsEnabled });
+      const host = await renderPanel(
+        [...$instances.get().values()].find(
+          (instance) => instance.component === signupForm
+        )!.id
+      );
+      expect(stateLabels(host)).toEqual([
+        "Initial",
+        "Submitting",
+        "Success",
+        "Check email",
+        "Error",
+        "Unavailable",
+      ]);
+    }
+  );
+
+  test("with the switch on, the Form row lists membership forms, then New form", async () => {
+    const host = await renderPanel(joinProject(true));
+    const combobox = host.querySelector<HTMLElement>('[role="combobox"]');
+    await userEvent.click(combobox as HTMLElement);
+    const options = Array.from(
+      document.querySelectorAll('[role="option"]'),
+      (option) => option.textContent
+    );
+    expect(options).toEqual(["Join us", "New form"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  test("no row is wider than a 240px panel", async () => {
+    const host = await renderPanel(joinProject(), 240);
     await userEvent.click(
       Array.from(host.querySelectorAll("label")).find(
         (label) => label.textContent === "Page"

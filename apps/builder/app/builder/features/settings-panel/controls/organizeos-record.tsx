@@ -47,8 +47,8 @@ import { useBindableControl } from "./use-bindable-control";
 /**
  * The record picker (spec section 3.3): an OrganizeOS block's `record` prop,
  * the id of the platform record the block works on, is picked from the org's
- * records instead of typed. The Signup Form picks one of the org's forms and
- * the RSVP Form one of its events.
+ * records instead of typed. The Signup Form picks one of the org's forms, the
+ * Join Form one of its membership forms, and the RSVP Form one of its events.
  *
  * The records come from the block's own computed `data`, which insert binds to
  * a binding scoped to the block's root and referencing the project's catalog
@@ -107,13 +107,17 @@ const toRecordValue = (value: unknown) =>
  * loader's error body), and an entry the block skips, with no string id or no
  * fields, is skipped.
  */
-const formsPicker = (kinds: ReadonlyMap<string, string>): RecordPicker => ({
+const formsPicker = (
+  kinds: ReadonlyMap<string, string>,
+  // the Join Form has no org defaults (fork PR 3, P4)
+  { orgDefaults = true }: { orgDefaults?: boolean } = {}
+): RecordPicker => ({
   loadFailed: "Forms didn't load.",
   placeholder: "Select a form",
   getOptions: (data, value) => {
     const forms =
       isObject(data) && Array.isArray(data.data) ? data.data : undefined;
-    const options = [orgDefaultsOption];
+    const options = orgDefaults ? [orgDefaultsOption] : [];
     const ids = new Set<string>();
     for (const form of forms ?? []) {
       if (
@@ -148,14 +152,16 @@ const formsPicker = (kinds: ReadonlyMap<string, string>): RecordPicker => ({
     const currentId = current.trim();
     let selected =
       currentId === ""
-        ? orgDefaultsOption
+        ? orgDefaults
+          ? orgDefaultsOption
+          : undefined
         : options.find((option) => option.value === currentId);
     // The current value is never dropped: a form that was unpublished or
     // deleted, that has not loaded, or that this block does not take stays
     // listed, so the designer sees it and can pick another.
-    if (selected === undefined) {
+    if (selected === undefined && (orgDefaults || currentId !== "")) {
       selected = { value: current, label: "Unavailable form" };
-      options.splice(1, 0, selected);
+      options.splice(orgDefaults ? 1 : 0, 0, selected);
     }
     return { options, selected, hasData: forms !== undefined };
   },
@@ -304,6 +310,13 @@ const recordPickers: ReadonlyMap<string, RecordPicker> = new Map([
         ["contact-form", "Contact"],
       ])
     ),
+  ],
+  // the Join Form's membership forms, with no Org defaults (fork PR 3, P4)
+  [
+    `${organizeosNamespace}:JoinForm`,
+    formsPicker(new Map([["membership", "Membership"]]), {
+      orgDefaults: false,
+    }),
   ],
   [`${organizeosNamespace}:RsvpForm`, eventsPicker],
   // Goal Progress (builder donations F1, F-D4)
@@ -467,9 +480,13 @@ export const OrganizeosRecordControl = ({
 }: ControlProps<"text"> & {
   /** With it, choosing an option calls it instead of writing `record`. */
   onChangeRecord?: (value: string) => void;
-  /** The Signup Form's site forms reorder and extend the options. */
+  /**
+   * The Signup Form's site forms reorder and extend the options, keeping the
+   * selected one.
+   */
   transformOptions?: (
-    options: OrganizeosRecordOption[]
+    options: OrganizeosRecordOption[],
+    selected: undefined | OrganizeosRecordOption
   ) => OrganizeosRecordOption[];
   /** Drawn under the select, e.g. the Form row's Open in CRM link. */
   after?: ReactNode;
@@ -485,7 +502,7 @@ export const OrganizeosRecordControl = ({
   const options =
     transformOptions === undefined
       ? recordOptions
-      : transformOptions(recordOptions);
+      : transformOptions(recordOptions, selected);
   const picker = getOrganizeosRecordPicker(component);
   const failedLoads = useStore($selectedInstanceFailedLoads);
   // The failed loads Reload was clicked for. The line hides while those are

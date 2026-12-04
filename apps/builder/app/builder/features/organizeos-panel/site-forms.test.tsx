@@ -249,6 +249,53 @@ describe("siteFormRecordOptions", () => {
       )
     ).toEqual([none, unavailable, shipped[1], NEW_SITE_FORM]);
   });
+
+  // fork PR 3, P4: a Join Form's row
+  test("a Join Form's membership forms: site forms first, then CRM ones, then New form; no Org defaults", () => {
+    const siteMembership = {
+      ...MEMBERSHIP,
+      id: "71000000-0000-4000-8000-000000000007",
+      name: "Home: Member signup",
+      site: true,
+    };
+    const data = { data: [...forms.data, siteMembership] };
+    const crm = {
+      value: MEMBERSHIP.id,
+      label: "Join us",
+      description: "Membership",
+    };
+    const site = {
+      value: siteMembership.id,
+      label: "Home: Member signup",
+      description: "Membership",
+    };
+    expect(siteFormRecordOptions([crm, site], data, "membership")).toEqual([
+      site,
+      crm,
+      NEW_SITE_FORM,
+    ]);
+  });
+
+  test("keeps the selected option of another kind, an Unavailable form", () => {
+    const unavailable = { value: NEWSLETTER.id, label: "Unavailable form" };
+    const crm = {
+      value: MEMBERSHIP.id,
+      label: "Join us",
+      description: "Membership",
+    };
+    expect(
+      siteFormRecordOptions(
+        [unavailable, crm],
+        forms,
+        "membership",
+        unavailable
+      )
+    ).toEqual([unavailable, crm, NEW_SITE_FORM]);
+    // not selected: dropped, as before
+    expect(
+      siteFormRecordOptions([unavailable, crm], forms, "membership")
+    ).toEqual([crm, NEW_SITE_FORM]);
+  });
 });
 
 describe("matchFieldsToSiteForm", () => {
@@ -284,6 +331,125 @@ describe("matchFieldsToSiteForm", () => {
     ]);
     emitCommand("undo");
     expect($props.get()).toEqual(before);
+  });
+});
+
+// fork PR 3 (Task 6): a Join Form's Form row
+describe("a Join Form's Form row", () => {
+  const joinParts = () =>
+    [...$instances.get().values()]
+      .filter(
+        (instance) =>
+          instance.component === "@organizeos/site-components:PasswordField" ||
+          instance.component === "@organizeos/site-components:TermsLine"
+      )
+      .map((instance) => instance.id);
+  const pasteFieldKeyed = (rootId: string, key: string) => {
+    const [fieldId] =
+      listRootFields(rootId, $instances.get(), $props.get()).byName.get(
+        "name"
+      ) ?? [];
+    const props = new Map($props.get());
+    for (const [id, prop] of props) {
+      if (prop.instanceId === fieldId && prop.name === "field") {
+        props.set(id, { ...prop, value: key } as typeof prop);
+      }
+    }
+    $props.set(props);
+  };
+
+  test("New form creates a membership form of the root's de-duplicated keys, never the password", async () => {
+    const rootId = setSignupForm(organizeosTemplates.JoinForm.template);
+    createSiteForm.mockResolvedValue({ ok: false, error: "plan" });
+    await pointAtNewSiteForm(rootId, formKindOf(rootId, forms));
+    expect(createSiteForm.mock.calls[0][1]).toMatchObject({
+      kind: "membership",
+      title: "Home: Member signup",
+      fields: [
+        { key: "name", required: true },
+        { key: "email", required: true },
+      ],
+    });
+    // a pasted Field keyed password is never sent
+    pasteFieldKeyed(rootId, "password");
+    await pointAtNewSiteForm(rootId, "membership");
+    expect(createSiteForm.mock.calls[1][1].fields).toEqual([
+      { key: "email", required: true },
+    ]);
+    expect(JSON.stringify(createSiteForm.mock.calls)).not.toContain(
+      '"password"'
+    );
+  });
+
+  test("a membership site form chosen matches the Fields and marks the root; Password and Terms are untouched", async () => {
+    const rootId = setSignupForm(organizeosTemplates.JoinForm.template);
+    const parts = joinParts();
+    expect(parts).toHaveLength(2);
+    expect(
+      await matchFieldsToSiteForm(
+        rootId,
+        {
+          id: "71000000-0000-4000-8000-000000000007",
+          fields: [
+            { name: "name", label: "Full name", type: "text", required: true },
+            { name: "email", label: "Email", type: "email", required: true },
+            { name: "phone", label: "Phone", type: "phone", required: false },
+            // never a Field (P8)
+            {
+              name: "password",
+              label: "Password",
+              type: "text",
+              required: true,
+            },
+          ],
+        },
+        "membership"
+      )
+    ).toBe(true);
+    expect(rootProp(rootId, "siteForm")?.value).toBe("membership");
+    expect(fieldProps(rootId)).toEqual([
+      ["name", "text", true],
+      ["email", "email", true],
+      ["phone", "phone", false],
+    ]);
+    expect(joinParts()).toEqual(parts);
+  });
+
+  test("a CRM membership form chosen adds its missing required Fields, deletes the mark, and leaves Password and Terms", async () => {
+    const rootId = setSignupForm(organizeosTemplates.JoinForm.template);
+    writeProp(rootId, "siteForm", "membership");
+    const parts = joinParts();
+    // the Full name Field gone: the CRM form requires it
+    const [nameId] =
+      listRootFields(rootId, $instances.get(), $props.get()).byName.get(
+        "name"
+      ) ?? [];
+    await removeSignupField(rootId, "name");
+    expect($instances.get().has(nameId)).toBe(false);
+    const fields = [
+      { name: "email", label: "Email", type: "email", required: true },
+      { name: "name", label: "Full name", type: "text", required: true },
+    ].map((field) => ({ ...field, options: null }));
+    expect(await changeSignupForm(rootId, MEMBERSHIP.id, fields)).toBe(true);
+    expect(rootProp(rootId, "record")?.value).toBe(MEMBERSHIP.id);
+    expect(rootProp(rootId, "siteForm")).toBeUndefined();
+    expect(
+      listRootFields(rootId, $instances.get(), $props.get()).order
+    ).toEqual(["email", "name"]);
+    expect(joinParts()).toEqual(parts);
+  });
+
+  test("a CRM form chosen never adds Email to a Join Form", async () => {
+    const rootId = setSignupForm(organizeosTemplates.JoinForm.template);
+    await removeSignupField(rootId, "email");
+    const fields = [
+      { name: "email", label: "Email", type: "email", required: true },
+      { name: "password", label: "Password", type: "text", required: true },
+    ].map((field) => ({ ...field, options: null }));
+    expect(await changeSignupForm(rootId, MEMBERSHIP.id, fields)).toBe(true);
+    expect(
+      listRootFields(rootId, $instances.get(), $props.get()).order
+    ).toEqual(["name"]);
   });
 });
 

@@ -27,6 +27,7 @@ import {
   ExternalLinkIcon,
   FormTextFieldIcon,
   LoadingDotsIcon,
+  LockIcon,
   XCircledFilledIcon,
 } from "@webstudio-is/icons";
 import {
@@ -46,8 +47,10 @@ import {
   formKindOf,
   isMarkedSiteForm,
   formStatesFor,
+  joinFormStates,
   matchFieldsToSiteForm,
   pointAtNewSiteForm,
+  signupFormStates,
   siteFormRecordOptions,
 } from "~/builder/features/organizeos-panel/site-forms";
 import { $dataSourceVariables } from "~/shared/nano-states/variables";
@@ -62,8 +65,10 @@ import {
   getSignupWarning,
   isNestedInForm,
   isSignupDataBound,
+  joinFormComponent,
   listRootFields,
   removeSignupField,
+  resolveFormRoot,
   restoreSignupFormData,
   signupFormComponent,
 } from "~/builder/features/organizeos-panel/signup-fields";
@@ -143,7 +148,8 @@ export const getOrganizeosControl = ({
   instanceSelector: undefined | InstanceSelector;
   instances?: Instances;
 }): undefined | OrganizeosControlKind => {
-  if (component === signupFormComponent) {
+  // the Join Form's rows are the Signup Form's (fork PR 3, Task 6)
+  if (component === signupFormComponent || component === joinFormComponent) {
     switch (propName) {
       case "record":
         return "signup-record";
@@ -318,7 +324,11 @@ const TruncatedLabel = ({
  */
 /** The shipped Form change: `record`, and the new form's missing required Fields. */
 const changeToForm = (instanceId: Instance["id"], record: string) => {
-  const { fields } = resolveSignupForm(record, $selectedInstanceDataProp.get());
+  const { fields } = resolveFormRoot(
+    $instances.get().get(instanceId)?.component,
+    record,
+    $selectedInstanceDataProp.get()
+  );
   void changeSignupForm(
     instanceId,
     record,
@@ -348,7 +358,9 @@ const SiteFormRecordControl = (props: ControlProps<"text">) => {
   return (
     <OrganizeosRecordControl
       {...props}
-      transformOptions={(options) => siteFormRecordOptions(options, data, kind)}
+      transformOptions={(options, selected) =>
+        siteFormRecordOptions(options, data, kind, selected)
+      }
       after={
         url === undefined ? undefined : (
           <Tooltip content="Open in CRM">
@@ -413,6 +425,8 @@ const states = [
   { value: "submitting", label: "Submitting", icon: <LoadingDotsIcon /> },
   { value: "success", label: "Success", icon: <CheckCircleIcon /> },
   { value: "confirm-email", label: "Check email", icon: <EmailIcon /> },
+  // the Join Form's (fork PR 3, P5)
+  { value: "invite-only", label: "Invite only", icon: <LockIcon /> },
   { value: "error", label: "Error", icon: <AlertCircleIcon /> },
   { value: "unavailable", label: "Unavailable", icon: <XCircledFilledIcon /> },
 ] as const;
@@ -440,14 +454,20 @@ const SignupStateControl = ({
   prop,
   computedValue,
 }: ControlProps<"text">) => {
-  // a contact form has no Check email (spec 9), with the site forms switch on
+  // each root's own states, whatever the switch (fork PR 3, P5); with the
+  // site forms switch on, a contact form has no Check email (spec 9)
   const site = useStore($organizeosSite);
   const data = useStore($selectedInstanceDataProp);
+  const component = useStore($instances).get(instanceId)?.component;
   useStore($props);
+  const own: readonly string[] =
+    component === joinFormComponent ? joinFormStates : signupFormStates;
   const shown =
     site?.siteFormsEnabled === true
-      ? formStatesFor(formKindOf(instanceId, data))
-      : undefined;
+      ? own.filter((state) =>
+          formStatesFor(formKindOf(instanceId, data)).includes(state)
+        )
+      : own;
   const variableId =
     prop?.type === "expression" ? getStateVariableId(prop.value) : undefined;
   const readOnly = variableId === undefined;
@@ -468,7 +488,7 @@ const SignupStateControl = ({
         }}
       >
         {states
-          .filter((state) => shown === undefined || shown.includes(state.value))
+          .filter((state) => shown.includes(state.value))
           .map((state) => (
             <Tooltip key={state.value} content={state.label}>
               <ToggleGroupButton value={state.value} aria-label={state.label}>

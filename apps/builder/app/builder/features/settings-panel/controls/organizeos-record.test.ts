@@ -182,7 +182,7 @@ describe("isOrganizeosRecordProp", () => {
     ],
     [
       "record on an unknown OrganizeOS component",
-      "@organizeos/site-components:JoinForm",
+      "@organizeos/site-components:PasswordField",
       "record",
     ],
     ["record on an instance that is not there", undefined, "record"],
@@ -698,6 +698,55 @@ describe("getOrganizeosRecordOptions for the RSVP Form", () => {
     expect(
       getOrganizeosRecordOptions(signupForm, eventsBody, undefined, now)
     ).toEqual({ options: [none], selected: none, hasData: true });
+  });
+});
+
+// fork PR 3 (plan 2026-11-15-builder-forms-fork-p3, Task 6, P4)
+describe("getOrganizeosRecordOptions for the Join Form", () => {
+  const joinForm = "@organizeos/site-components:JoinForm";
+  const membershipOption = {
+    value: membershipForm.id,
+    label: "Join us",
+    description: "Membership",
+  };
+
+  test("lists the membership forms only, with no Org defaults", () => {
+    expect(isOrganizeosRecordProp(joinForm, "record")).toBe(true);
+    expect(getOrganizeosRecordOptions(joinForm, formsBody, undefined)).toEqual({
+      options: [membershipOption],
+      selected: undefined,
+      hasData: true,
+    });
+    expect(
+      getOrganizeosRecordOptions(joinForm, formsBody, membershipForm.id)
+    ).toEqual({
+      options: [membershipOption],
+      selected: membershipOption,
+      hasData: true,
+    });
+  });
+
+  test("keeps a record naming a newsletter form as Unavailable form, first", () => {
+    const { options, selected } = getOrganizeosRecordOptions(
+      joinForm,
+      formsBody,
+      newsletter.id
+    );
+    expect(selected).toEqual(unavailable(newsletter.id));
+    expect(options).toEqual([unavailable(newsletter.id), membershipOption]);
+  });
+
+  test("words its placeholder Select a form", () => {
+    expect(getOrganizeosRecordPicker(joinForm)).toMatchObject({
+      placeholder: "Select a form",
+      loadFailed: "Forms didn't load.",
+    });
+  });
+
+  test("leaves the Signup Form's options as they were, with no membership form", () => {
+    expect(
+      getOrganizeosRecordOptions(signupForm, formsBody, undefined).options
+    ).toEqual([none, ...formOptions]);
   });
 });
 
