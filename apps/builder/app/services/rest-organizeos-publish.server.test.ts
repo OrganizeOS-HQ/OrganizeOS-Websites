@@ -57,6 +57,7 @@ const FORM_B = "52000000-0000-4000-8000-000000000002";
 
 type RootSpec = {
   id: string;
+  component?: string;
   page?: number;
   label?: string;
   marked?: boolean;
@@ -98,7 +99,7 @@ const formsBuild = (
     instances.set(root.id, {
       type: "instance",
       id: root.id,
-      component: `${ns}:SignupForm`,
+      component: root.component ?? `${ns}:SignupForm`,
       ...(root.label === undefined ? {} : { label: root.label }),
       children: root.fields.map((_, index) => ({
         type: "id",
@@ -919,6 +920,54 @@ describe("rest.organizeos-publish: staging site forms", () => {
       body: { ok: false, error: "forms", message: line },
     });
     expect(staged).toEqual([]);
+    expectRefused();
+  });
+
+  test("an unnamed Join Form's refusal names it Join Form", async () => {
+    state.buildForms = formsBuild([
+      {
+        id: "a",
+        component: `${ns}:JoinForm`,
+        record: ["string", " "],
+        fields: [["email", "string", undefined, true]],
+      },
+    ]);
+    expect(await refusal(await call())).toEqual({
+      status: 409,
+      body: {
+        ok: false,
+        error: "forms",
+        message: "Pick a form for Join Form on Home.",
+      },
+    });
+    expectRefused();
+  });
+
+  test("a Join Form and a Signup Form on one site form that differ refuse, naming both", async () => {
+    state.buildForms = formsBuild([
+      {
+        id: "a",
+        component: `${ns}:JoinForm`,
+        fields: [["email", "string", undefined, true]],
+      },
+      {
+        id: "b",
+        page: 1,
+        fields: [
+          ["email", "string", undefined, true],
+          ["phone", "string", undefined],
+        ],
+      },
+    ]);
+    expect(await refusal(await call())).toEqual({
+      status: 409,
+      body: {
+        ok: false,
+        error: "forms",
+        message:
+          "Join Form on Home and Signup Form on Events share a form. Make their fields match or give one a new form.",
+      },
+    });
     expectRefused();
   });
 

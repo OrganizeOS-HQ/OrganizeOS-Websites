@@ -70,6 +70,7 @@ const build = (
 };
 
 const form = `${ns}:SignupForm`;
+const joinForm = `${ns}:JoinForm`;
 const field = `${ns}:Field`;
 
 /** A marked root `root` on Home holding Fields with the given keys. */
@@ -107,9 +108,101 @@ const roots = (result: ReturnType<typeof collectFormRoots>) => {
 };
 
 describe("collectFormRoots", () => {
-  test("the form roots are the Signup Form for now", () => {
-    expect([...formRootComponents]).toEqual([form]);
+  test("the form roots are the Signup Form and the Join Form", () => {
+    expect([...formRootComponents]).toEqual([form, joinForm]);
     expect(SITE_FORM_PROP).toBe("siteForm");
+  });
+
+  // fork PR 3 (plan 2026-11-15-builder-forms-fork-p3, P10)
+  test("a marked Join Form is collected in tree order, without its Password Field or Terms line", () => {
+    const data = build(
+      [
+        { id: "body", children: ["join"] },
+        { id: "join", component: joinForm, children: ["content"] },
+        {
+          id: "content",
+          children: ["name", "email", "password", "submit", "terms"],
+        },
+        { id: "name", component: field },
+        { id: "email", component: field },
+        { id: "password", component: `${ns}:PasswordField`, children: ["pi"] },
+        { id: "pi", component: `${ns}:FieldInput` },
+        { id: "submit", component: `${ns}:SubmitButton` },
+        { id: "terms", component: `${ns}:TermsLine` },
+      ],
+      [
+        ["join", SITE_FORM_PROP, "string", "membership"],
+        ["join", "record", "string", FORM],
+        ["name", "field", "string", "name"],
+        ["name", "required", "boolean", true],
+        ["email", "field", "string", "email"],
+        ["email", "required", "boolean", true],
+        ["pi", "field", "string", "password"],
+      ]
+    );
+    expect(roots(collectFormRoots(data))).toEqual([
+      {
+        rootId: "join",
+        name: "Join Form",
+        page: "Home",
+        formId: FORM,
+        fields: [
+          { key: "name", required: true },
+          { key: "email", required: true },
+        ],
+      },
+    ]);
+  });
+
+  test("an unnamed Join Form's refusal names it Join Form; a Signup Form keeps Signup Form", () => {
+    const data = build(
+      [
+        { id: "body", children: ["join"] },
+        { id: "join", component: joinForm, children: ["f0"] },
+        { id: "f0", component: field },
+      ],
+      [
+        ["join", SITE_FORM_PROP, "string", "membership"],
+        ["join", "record", "string", "not-a-uuid"],
+        ["f0", "field", "string", "email"],
+      ]
+    );
+    expect(collectFormRoots(data)).toEqual({
+      ok: false,
+      error: "no_form",
+      name: "Join Form",
+      page: "Home",
+    });
+    const signup = oneRoot(["email"], [["root", "record", "string", "x"]]);
+    expect(collectFormRoots(signup)).toMatchObject({ name: "Signup Form" });
+  });
+
+  test("a Signup Form beside a Join Form is collected as before, and neither enters the other", () => {
+    const data = build(
+      [
+        { id: "body", children: ["signup", "join"] },
+        { id: "signup", component: form, children: ["s0", "nested"] },
+        { id: "s0", component: field },
+        { id: "nested", component: joinForm, children: ["n0"] },
+        { id: "n0", component: field },
+        { id: "join", component: joinForm, children: ["j0"] },
+        { id: "j0", component: field },
+      ],
+      [
+        ["signup", SITE_FORM_PROP, "string", "contact-signup"],
+        ["signup", "record", "string", FORM],
+        ["s0", "field", "string", "email"],
+        ["n0", "field", "string", "phone"],
+        ["join", SITE_FORM_PROP, "string", "membership"],
+        ["join", "record", "string", OTHER],
+        ["j0", "field", "string", "email"],
+      ]
+    );
+    const collected = roots(collectFormRoots(data));
+    expect(collected.map(({ rootId, fields }) => [rootId, fields])).toEqual([
+      ["signup", [{ key: "email", required: false }]],
+      ["join", [{ key: "email", required: false }]],
+    ]);
   });
 
   test("only roots with a siteForm prop are collected", () => {
@@ -433,6 +526,19 @@ describe("agreeFormRoots", () => {
         { formId: FORM, fields: [email, phone] },
         { formId: OTHER, fields: [email] },
       ],
+    });
+  });
+
+  test("a Join Form and a Signup Form on one form sending different lists are refused, naming both", () => {
+    const join = { ...root("join", FORM, [email]), name: "Join Form" };
+    const signup = {
+      ...root("signup", FORM, [email, phone]),
+      name: "Signup Form",
+    };
+    expect(agreeFormRoots([join, signup])).toEqual({
+      ok: false,
+      first: join,
+      second: signup,
     });
   });
 

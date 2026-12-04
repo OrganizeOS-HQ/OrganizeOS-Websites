@@ -37,9 +37,15 @@ import {
 
 const NAMESPACE = "@organizeos/site-components";
 
-/** The roots a site form can sit on; fork PR 3 adds the Join Form. */
+/** The roots a site form can sit on: the Signup Form and the Join Form. */
 export const formRootComponents: ReadonlySet<string> = new Set([
   `${NAMESPACE}:SignupForm`,
+  `${NAMESPACE}:JoinForm`,
+]);
+
+/** A root's name when it has no label of its own: its component's. */
+const COMPONENT_NAMES: ReadonlyMap<string, string> = new Map([
+  [`${NAMESPACE}:JoinForm`, "Join Form"],
 ]);
 
 const FIELD_COMPONENT = `${NAMESPACE}:Field`;
@@ -69,7 +75,7 @@ export type RequestedField = { key: string; required: boolean };
 
 export type CollectedRoot = {
   rootId: string;
-  /** Its navigator name: its label, else "Signup Form". */
+  /** Its navigator name: its label, else its component's ("Join Form"). */
   name: string;
   /** The name of the page whose body holds it. */
   page: string;
@@ -98,7 +104,7 @@ const childIds = (instance: Instance | undefined) =>
 const nameOf = (instance: Instance) =>
   typeof instance.label === "string" && instance.label.trim() !== ""
     ? instance.label
-    : "Signup Form";
+    : (COMPONENT_NAMES.get(instance.component) ?? "Signup Form");
 
 /**
  * The published page holding each instance, the first page's when several

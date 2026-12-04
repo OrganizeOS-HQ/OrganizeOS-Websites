@@ -1,5 +1,6 @@
 import type { Instance } from "@webstudio-is/sdk";
 import { parseFormsData } from "@organizeos/site-components/forms-data";
+import { joinFormStates } from "@organizeos/site-components/join-forms-data";
 import { $organizeosSite } from "~/shared/nano-states";
 import { $selectedPage } from "~/shared/nano-states/pages";
 import { $instances, $project, $props } from "~/shared/sync/data-stores";
@@ -52,17 +53,26 @@ const rootProp = (rootId: Instance["id"], name: string) =>
     (prop) => prop.instanceId === rootId && prop.name === name
   );
 
+const JOIN_FORM = "@organizeos/site-components:JoinForm";
+
 /**
- * A block's kind (P4): its site form mark, else the kind of the form its
- * record names in its Forms data (a CRM contact form is `contact-form`), else
- * `contact-signup`.
+ * A block's kind (PR 2 P4, PR 3 P4): a Join Form is always `membership`,
+ * whatever its mark or record. Any other root takes its site form mark, else
+ * the kind of the form its record names in its Forms data (a CRM contact
+ * form is `contact-form`), else `contact-signup`; never `membership`, which
+ * belongs to the Join Form.
  */
 export const formKindOf = (
   rootId: Instance["id"],
   formsData: unknown
 ): FormsKind => {
+  if ($instances.get().get(rootId)?.component === JOIN_FORM) {
+    return "membership";
+  }
+  const isKind = (value: string | undefined) =>
+    value !== undefined && KINDS.has(value) && value !== "membership";
   const mark = rootProp(rootId, SITE_FORM_PROP);
-  if (mark?.type === "string" && KINDS.has(mark.value)) {
+  if (mark?.type === "string" && isKind(mark.value)) {
     return mark.value as FormsKind;
   }
   const record = rootProp(rootId, "record");
@@ -70,7 +80,7 @@ export const formKindOf = (
     const kind = parseFormsData(formsData)?.find(
       (form) => form.id === record.value.trim()
     )?.kind;
-    if (kind !== undefined && KINDS.has(kind)) {
+    if (isKind(kind)) {
       return kind as FormsKind;
     }
   }
@@ -283,11 +293,19 @@ const signupFormStates = [
   "unavailable",
 ] as const;
 
-/** The State row's states: a contact form has no Check email (spec 9). */
+/** The Signup Form's states, in its order, whatever the switch. */
+export { signupFormStates, joinFormStates };
+
+/**
+ * The State row's states: a contact form has no Check email (spec 9), and a
+ * membership form is the Join Form's, which has its own (PR 3 P5).
+ */
 export const formStatesFor = (kind: FormsKind): readonly string[] =>
-  kind === "contact-form"
-    ? signupFormStates.filter((state) => state !== "confirm-email")
-    : signupFormStates;
+  kind === "membership"
+    ? joinFormStates
+    : kind === "contact-form"
+      ? signupFormStates.filter((state) => state !== "confirm-email")
+      : signupFormStates;
 
 /** A site form's field limit (the CRM editor's, `SITE_FORM_MAX_FIELDS`). */
 export const SITE_FORM_FIELD_LIMIT = 20;

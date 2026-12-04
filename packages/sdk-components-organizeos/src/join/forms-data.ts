@@ -7,6 +7,9 @@ import {
   reservedFieldNames,
 } from "./states";
 
+// the builder's State row reads them through this subpath
+export { joinFormStates, type JoinFormState } from "./states";
+
 /**
  * The Password Field's config, the same whatever the Forms data says: the
  * input is a required password input with the package's limits even while the

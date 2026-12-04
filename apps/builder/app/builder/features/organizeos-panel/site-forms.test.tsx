@@ -118,11 +118,16 @@ const setSignupForm = (
     siteFormsEnabled: true,
   });
   const root = [...$instances.get().values()].find(
-    (instance) => instance.component === signupFormComponent
+    (instance) =>
+      instance.component === signupFormComponent ||
+      instance.component === joinFormComponent
   ) as Instance;
   selectInstance([root.id, "bodyId"]);
   return root.id;
 };
+
+const joinFormComponent = "@organizeos/site-components:JoinForm";
+const MEMBERSHIP = forms.data[2];
 
 const rootProp = (rootId: string, name: string) =>
   [...$props.get().values()].find(
@@ -177,6 +182,26 @@ describe("formKindOf", () => {
     const rootId = setSignupForm();
     expect(formKindOf(rootId, forms)).toBe("contact-signup");
     writeProp(rootId, "record", "00000000-0000-4000-8000-000000000000");
+    expect(formKindOf(rootId, forms)).toBe("contact-signup");
+  });
+
+  // fork PR 3, P4: a Join Form is always membership; a Signup Form never is
+  test("a Join Form is membership with no mark, a contact-signup mark, or a CRM contact record", () => {
+    const rootId = setSignupForm(organizeosTemplates.JoinForm.template);
+    expect(formKindOf(rootId, forms)).toBe("membership");
+    writeProp(rootId, "siteForm", "contact-signup");
+    expect(formKindOf(rootId, forms)).toBe("membership");
+    writeProp(rootId, "record", CONTACT.id);
+    expect(formKindOf(rootId, forms)).toBe("membership");
+  });
+
+  test("a Signup Form is contact-signup when marked membership, or on a CRM membership form", () => {
+    const rootId = setSignupForm();
+    writeProp(rootId, "siteForm", "membership");
+    expect(formKindOf(rootId, forms)).toBe("contact-signup");
+    writeProp(rootId, "siteForm", "");
+    writeProp(rootId, "record", MEMBERSHIP.id);
+    expect(MEMBERSHIP.kind).toBe("membership");
     expect(formKindOf(rootId, forms)).toBe("contact-signup");
   });
 });
@@ -346,6 +371,17 @@ describe("crmFormUrl", () => {
 });
 
 describe("formStatesFor", () => {
+  test("a membership form has the Join Form's six states (PR 3 P5)", () => {
+    expect(formStatesFor("membership")).toEqual([
+      "initial",
+      "submitting",
+      "confirm-email",
+      "invite-only",
+      "error",
+      "unavailable",
+    ]);
+  });
+
   test("a contact form has no Check email state (spec 9)", () => {
     expect(formStatesFor("contact-form")).not.toContain("confirm-email");
     expect(formStatesFor("contact-signup")).toContain("confirm-email");
