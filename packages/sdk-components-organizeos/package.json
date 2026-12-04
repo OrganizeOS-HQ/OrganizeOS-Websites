@@ -57,6 +57,11 @@
       "types": "./lib/types/signup/forms-data.d.ts",
       "import": "./lib/signup/forms-data.js"
     },
+    "./join-forms-data": {
+      "webstudio": "./src/join/forms-data.ts",
+      "types": "./lib/types/join/forms-data.d.ts",
+      "import": "./lib/join/forms-data.js"
+    },
     "./products-data": {
       "webstudio": "./src/shop/products-data.ts",
       "types": "./lib/types/shop/products-data.d.ts",

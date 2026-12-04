@@ -121,3 +121,25 @@ test("a part outside any root registers nowhere and does not throw", () => {
     render(<Part part={{ kind: "guests", collect: () => [] }} />)
   ).not.toThrow();
 });
+
+test("a terms part registers its element, and a new element function registers it again", () => {
+  const seen = { parts: [] as readonly FormPart[] };
+  const paragraph = document.createElement("p");
+  const first = () => paragraph;
+  const second = () => null;
+  const view = render(
+    <Root seen={seen}>
+      <Part part={{ kind: "terms", element: first }} />
+    </Root>
+  );
+  expect(seen.parts).toHaveLength(1);
+  expect(seen.parts[0].kind).toBe("terms");
+  expect(seen.parts[0].element).toBe(first);
+  expect(seen.parts[0].element?.()).toBe(paragraph);
+  view.rerender(
+    <Root seen={seen}>
+      <Part part={{ kind: "terms", element: second }} />
+    </Root>
+  );
+  expect(seen.parts.map((part) => part.element)).toEqual([second]);
+});

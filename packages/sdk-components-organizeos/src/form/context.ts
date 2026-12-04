@@ -23,6 +23,11 @@ export type FormFieldConfig = {
    */
   maxLength?: number;
   /**
+   * The fewest characters the root takes for the field: the Join Form's
+   * Password. A Field Input sets it as `minlength`.
+   */
+  minLength?: number;
+  /**
    * The definition's consent marker (`consent`), e.g. "sms" for the SMS
    * opt-in. Read to render the field and never sent: the label of a consent
    * field is the platform's wording, read from the Forms data at render.
@@ -43,7 +48,7 @@ export type FormPart = {
   /**
    * field, input and submit are the Signup Form's. The RSVP Form adds the
    * composite parts: guests, shifts, questions and consent, each of which
-   * renders its own controls.
+   * renders its own controls. The Join Form adds terms, its Terms line.
    */
   kind:
     | "field"
@@ -52,7 +57,8 @@ export type FormPart = {
     | "guests"
     | "shifts"
     | "questions"
-    | "consent";
+    | "consent"
+    | "terms";
   /** The form field a Field or a Field Input stands for. */
   name?: string;
   /** Reads a Field Input's current value the way the platform expects it. */
@@ -64,6 +70,12 @@ export type FormPart = {
    * renders (`useCallback`): a new function registers the part again.
    */
   collect?: () => unknown;
+  /**
+   * Returns the part's rendered element, so its root can tell whether the
+   * visitor sees it (the Join Form's Terms line). Like `read`, keep it stable
+   * between renders.
+   */
+  element?: () => Element | null;
 };
 
 /** What a root shares with its parts. */
@@ -117,10 +129,11 @@ export const useRegisterPart = (part: FormPart | undefined) => {
   const name = part?.name;
   const read = part?.read;
   const collect = part?.collect;
+  const element = part?.element;
   useLayoutEffect(() => {
     if (register === undefined || kind === undefined) {
       return;
     }
-    return register({ kind, name, read, collect });
-  }, [register, kind, name, read, collect]);
+    return register({ kind, name, read, collect, element });
+  }, [register, kind, name, read, collect, element]);
 };

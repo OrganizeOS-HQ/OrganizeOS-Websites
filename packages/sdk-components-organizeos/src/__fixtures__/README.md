@@ -1,6 +1,6 @@
 > Copied unchanged from `client/tests/fixtures/site-components/` in OrganizeOS-HQ/OrganizeOS (commit 39ce1bbe3): change both copies together.
 >
-> `rich-text.json` and `preview-assertion.json` were copied later, from commit 826b5a764 (where `rich-text.json` last changed in 35d7867ec and `preview-assertion.json` in 5a9d4789c). `products.json` and its bullet below were copied from commit 7a61c6866, where `products.json` last changed. `fundraisers.json`, `give-embed-fonts.json` and `give-embed-messages.json` and their bullets below were copied from commit 512a4ab12, for the Giving blocks. Before each fork PR, `diff -r` this folder against the platform's to find drift.
+> `rich-text.json` and `preview-assertion.json` were copied later, from commit 826b5a764 (where `rich-text.json` last changed in 35d7867ec and `preview-assertion.json` in 5a9d4789c). `products.json` and its bullet below were copied from commit 7a61c6866, where `products.json` last changed. `fundraisers.json`, `give-embed-fonts.json` and `give-embed-messages.json` and their bullets below were copied from commit 512a4ab12, for the Giving blocks. The `member-signups/` folder and its two bullets below were copied from commit d6a2f2886 (where the folder last changed in eb456435f), for the Join Form. Before each fork PR, `diff -r` this folder against the platform's to find drift.
 
 # Site component contract fixtures
 
@@ -24,6 +24,21 @@ additive, or it ships under a new endpoint version.
   `request-form.json` plus the visit's share code, `referral_code`, which a
   block sends only when the page's `?r=` has a code's shape.
 - `signups/response-*.json`: `{ "status", "body" }` for each outcome and error.
+- `member-signups/request-*.json`: bodies of
+  `POST /api/public/site/v1/member-signups`, the Join Form's endpoint (spec
+  `docs/superpowers/specs/2026-11-04-builder-signup-components-design.md`
+  section 6.3; plan `docs/superpowers/plans/2026-11-04-site-member-signups.md`).
+  `request-form.json` names the membership form of `forms.json` and sends its
+  `name` under `fields`, with the email, a password that meets the platform's
+  rules (a test value), the page path and `accept_terms: true`.
+  `request-share-code.json` is `request-form.json` plus a share code,
+  `referral_code`.
+- `member-signups/response-*.json`: `{ "status", "body" }` for each outcome and
+  error: `check_email` (200, the one answer whatever the address's state),
+  `invite_only` (403), `invalid_password` (422), `invalid_field` (422, naming
+  `name` here), `invalid_request` (400), `not_found` (404), `rate_limited` (429)
+  and `unavailable` (503). The four generic errors are the same bytes as their
+  `signups/` siblings.
 - `rsvps/request-*.json`: bodies of `POST /api/public/site/v1/rsvps`, for the
   events of `events.json`. `request-minimal.json` is an event with no shifts,
   questions or guests; `request-full.json` is the event that has them all: a
