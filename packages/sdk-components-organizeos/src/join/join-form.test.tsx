@@ -782,6 +782,20 @@ describe("canvas check", () => {
     expect(textOf(container)).toContain("A Field has no form field.");
   });
 
+  test("a plain Field keyed password never stands in for the Password Field", () => {
+    const { container } = render(
+      <Block
+        renderer="canvas"
+        password={false}
+        extra={<TestField name="password" label="Password" />}
+      />
+    );
+    expect(textOf(container)).toContain("Add a Password Field");
+    expect(textOf(container)).toContain(
+      'A Field is set to "password", which a Join Form never sends.'
+    );
+  });
+
   test("states that hide the form's content do not report its parts", () => {
     const { container } = render(
       <Block

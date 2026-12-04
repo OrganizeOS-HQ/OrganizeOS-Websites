@@ -1400,6 +1400,23 @@ describe("the Join Form's Fields logic", () => {
     expect(partOf("TermsLine")).toHaveLength(0);
   });
 
+  test("restoreJoinPart with no Submit Button and no Form Content puts Terms last in the root, never in the heading", async () => {
+    const rootId = setJoinForm();
+    deletePart("TermsLine");
+    deletePart("SubmitButton");
+    const content = byLabel("Form Content") as Instance;
+    $instances.set(
+      new Map($instances.get()).set(content.id, {
+        ...content,
+        label: "Renamed",
+      })
+    );
+    expect(await restoreJoinPart(rootId, "terms")).toBe(true);
+    const [terms] = partOf("TermsLine");
+    const root = $instances.get().get(rootId) as Instance;
+    expect(root.children.at(-1)).toEqual({ type: "id", value: terms.id });
+  });
+
   test("restoreJoinPart puts Password after the Email Field, else after the last Field", async () => {
     const rootId = setJoinForm();
     deletePart("PasswordField");

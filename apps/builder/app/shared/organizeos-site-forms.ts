@@ -49,6 +49,11 @@ const COMPONENT_NAMES: ReadonlyMap<string, string> = new Map([
 ]);
 
 const FIELD_COMPONENT = `${NAMESPACE}:Field`;
+const JOIN_FORM_COMPONENT = `${NAMESPACE}:JoinForm`;
+const JOIN_RESERVED_KEYS: ReadonlySet<string> = new Set([
+  "password",
+  "website",
+]);
 const RSVP_FORM_COMPONENT = `${NAMESPACE}:RsvpForm`;
 
 /** The builder-only root prop that marks a site form's block. */
@@ -155,6 +160,12 @@ const fieldsOf = (
   instances: Instances,
   propsOf: Map<string, Map<string, Prop>>
 ): RootFields => {
+  // a Join Form's password and honeypot are never form fields: a Field keyed
+  // with either is not sent (its Password Field is not a Field at all)
+  const reserved =
+    instances.get(rootId)?.component === JOIN_FORM_COMPONENT
+      ? JOIN_RESERVED_KEYS
+      : undefined;
   const fields: RequestedField[] = [];
   const index = new Map<string, RequestedField>();
   const visited = new Set<string>([rootId]);
@@ -185,7 +196,12 @@ const fieldsOf = (
       const requiredProp = props?.get("required");
       const required =
         requiredProp?.type === "boolean" && requiredProp.value === true;
-      if (key !== undefined && key !== "" && key.length <= MAX_KEY_LENGTH) {
+      if (
+        key !== undefined &&
+        key !== "" &&
+        key.length <= MAX_KEY_LENGTH &&
+        reserved?.has(key) !== true
+      ) {
         const known = index.get(key);
         if (known === undefined) {
           const field = { key, required };

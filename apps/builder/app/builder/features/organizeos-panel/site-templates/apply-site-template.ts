@@ -475,14 +475,14 @@ export const siteFormPlacementKey = (
   rootId: string
 ) => `${page.path}#${rootId}`;
 
+const JOIN_FORM = "@organizeos/site-components:JoinForm";
+
 /**
  * The site forms a template's Signup Form placements need (P10, P11): one
  * per placement, a newsletter form of the fields it collects, titled
  * "{page name}: Signup Form", with a client id stable for the project, the
  * template and the placement.
  */
-const JOIN_FORM = "@organizeos/site-components:JoinForm";
-
 export const siteFormPlacementsOf = async (
   pages: readonly RenderedPage[],
   projectId: string,

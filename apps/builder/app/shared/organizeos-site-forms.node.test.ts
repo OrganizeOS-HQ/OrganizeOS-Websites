@@ -154,6 +154,41 @@ describe("collectFormRoots", () => {
     ]);
   });
 
+  test("a Field keyed password or website under a Join Form is never sent; under a Signup Form the shipped rule holds", () => {
+    const data = build(
+      [
+        { id: "body", children: ["join", "signup"] },
+        { id: "join", component: joinForm, children: ["j1", "j2", "j3"] },
+        { id: "j1", component: field },
+        { id: "j2", component: field },
+        { id: "j3", component: field },
+        { id: "signup", component: form, children: ["s1", "s2"] },
+        { id: "s1", component: field },
+        { id: "s2", component: field },
+      ],
+      [
+        ["join", SITE_FORM_PROP, "string", "membership"],
+        ["join", "record", "string", FORM],
+        ["j1", "field", "string", "email"],
+        ["j2", "field", "string", "password"],
+        ["j3", "field", "string", "website"],
+        ["signup", SITE_FORM_PROP, "string", "contact-signup"],
+        ["signup", "record", "string", OTHER],
+        ["s1", "field", "string", "email"],
+        ["s2", "field", "string", "website"],
+      ]
+    );
+    expect(
+      roots(collectFormRoots(data)).map(({ rootId, fields }) => ({
+        rootId,
+        keys: fields.map((item) => item.key),
+      }))
+    ).toEqual([
+      { rootId: "join", keys: ["email"] },
+      { rootId: "signup", keys: ["email", "website"] },
+    ]);
+  });
+
   test("an unnamed Join Form's refusal names it Join Form; a Signup Form keeps Signup Form", () => {
     const data = build(
       [

@@ -902,8 +902,11 @@ const findJoinPartTarget = (
   const children = placed
     .filter(({ parentId }) => parentId === rootId)
     .map(({ id }) => instances.get(id) as Instance);
+  // last in Form Content, else last in the root itself: never inside another
+  // child (the card's first child is its heading)
   const container =
-    children.find((child) => child.label === "Form Content") ?? children[0];
+    children.find((child) => child.label === "Form Content") ??
+    instances.get(rootId);
   if (container === undefined) {
     return;
   }

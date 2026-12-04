@@ -58,7 +58,8 @@ export type FormPart = {
     | "shifts"
     | "questions"
     | "consent"
-    | "terms";
+    | "terms"
+    | "password";
   /** The form field a Field or a Field Input stands for. */
   name?: string;
   /** Reads a Field Input's current value the way the platform expects it. */

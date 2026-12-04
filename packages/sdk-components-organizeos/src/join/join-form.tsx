@@ -192,6 +192,7 @@ const getProblems = ({
   const fieldNames: string[] = [];
   let hasSubmit = false;
   let hasTerms = false;
+  let hasPassword = false;
   for (const part of parts) {
     if (part.kind === "field" && part.name !== undefined) {
       fieldNames.push(part.name);
@@ -202,12 +203,15 @@ const getProblems = ({
     if (part.kind === "terms") {
       hasTerms = true;
     }
+    if (part.kind === "password") {
+      hasPassword = true;
+    }
   }
   const present = new Set(fieldNames);
   if (present.has("email") === false) {
     problems.push("Add a Field for email: the form requires it.");
   }
-  if (present.has("password") === false) {
+  if (hasPassword === false) {
     problems.push("Add a Password Field: the form requires it.");
   }
   if (hasTerms === false) {
@@ -219,7 +223,7 @@ const getProblems = ({
   for (const name of new Set(fieldNames)) {
     if (name === "") {
       problems.push("A Field has no form field. Set one in its settings.");
-    } else if (name === "website") {
+    } else if (name === "website" || name === "password") {
       problems.push(
         `A Field is set to "${name}", which a Join Form never sends.`
       );

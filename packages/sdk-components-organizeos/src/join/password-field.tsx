@@ -41,7 +41,8 @@ export const PasswordField = forwardRef<ElementRef<"div">, PasswordFieldProps>(
     const root = useContext(FormRootContext);
     const id = useId();
     const name = passwordFieldConfig.name;
-    useRegisterPart({ kind: "field", name });
+    // its own kind, so a plain Field keyed `password` never stands in for it
+    useRegisterPart({ kind: "password", name });
     const error = root?.fieldErrors.get(name);
     const value = useMemo<FieldContextValue>(
       () => ({
