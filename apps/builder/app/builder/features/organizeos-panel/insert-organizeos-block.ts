@@ -238,6 +238,8 @@ export const organizeosBlockData = new Map<string, BlockData>([
   // the forms cards (fork doc section 9, "Site forms")
   [`${organizeosNamespace}:SignupFormCard`, signupFormBlockData],
   [`${organizeosNamespace}:ContactFormCard`, signupFormBlockData],
+  // the Join Form binds its forms as the Signup Form does (fork PR 3, P2)
+  [`${organizeosNamespace}:JoinForm`, signupFormBlockData],
   [
     `${organizeosNamespace}:RsvpForm`,
     {
@@ -628,6 +630,8 @@ const shopBlockComponents = new Set([
 const siteFormCards = new Set([
   `${organizeosNamespace}:SignupFormCard`,
   `${organizeosNamespace}:ContactFormCard`,
+  // Member signup exists only with the switch on (fork PR 3, P1)
+  `${organizeosNamespace}:JoinForm`,
 ]);
 
 /** The site forms switch (`ORGANIZEOS_SITE_FORMS`), as the loader resolved it. */
@@ -776,7 +780,11 @@ export const insertOrganizeosBlock = async (
       return false;
     }
     fragment = markSiteForm(
-      fillOrgName(fragment, access.ok ? access.value.orgName : undefined),
+      fillOrgName(
+        fragment,
+        access.ok ? access.value.orgName : undefined,
+        siteForm.kind
+      ),
       rootId,
       { formId: created.value.id, kind: siteForm.kind, label: siteForm.name }
     );

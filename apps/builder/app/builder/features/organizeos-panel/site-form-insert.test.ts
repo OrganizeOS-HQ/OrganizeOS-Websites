@@ -29,6 +29,7 @@ const contact = () =>
   renderTemplate(organizeosTemplates.ContactFormCard.template);
 const inline = () =>
   renderTemplate(organizeosTemplates.SignupFormInline.template);
+const join = () => renderTemplate(organizeosTemplates.JoinForm.template);
 
 const rootOf = (fragment: WebstudioFragment) => {
   const [child] = fragment.children;
@@ -70,7 +71,7 @@ beforeEach(() => {
 });
 
 describe("siteFormInserts", () => {
-  test("the three forms inserts: their kind and insert name", () => {
+  test("the four forms inserts: their kind and insert name", () => {
     expect([...siteFormInserts]).toEqual([
       [
         `${namespace}:SignupFormCard`,
@@ -84,6 +85,7 @@ describe("siteFormInserts", () => {
         `${namespace}:ContactFormCard`,
         { kind: "contact-form", name: "Contact us" },
       ],
+      [`${namespace}:JoinForm`, { kind: "membership", name: "Member signup" }],
     ]);
   });
 });
@@ -104,6 +106,16 @@ describe("siteFormFieldsOf", () => {
     ]);
   });
 
+  test("Member signup: Full name and Email, both required, and never the password", () => {
+    const fragment = join();
+    const fields = siteFormFieldsOf(fragment, rootOf(fragment).id);
+    expect(fields).toEqual([
+      { key: "name", required: true },
+      { key: "email", required: true },
+    ]);
+    expect(JSON.stringify(fields)).not.toContain("password");
+  });
+
   test("the Email bar: Email, required as the platform forces it", () => {
     const fragment = inline();
     expect(siteFormFieldsOf(fragment, rootOf(fragment).id)).toEqual([
@@ -114,24 +126,46 @@ describe("siteFormFieldsOf", () => {
 
 describe("fillOrgName", () => {
   test("puts the org's name in the updates card's intro", () => {
-    expect(introText(fillOrgName(updates(), "Riverside Tenants"))).toEqual([
-      "News and actions from Riverside Tenants.",
-    ]);
+    expect(
+      introText(fillOrgName(updates(), "Riverside Tenants", "contact-signup"))
+    ).toEqual(["News and actions from Riverside Tenants."]);
   });
 
   test.each([undefined, "", "   "])(
     "keeps 'News and actions from us.' for the name %j",
     (name) => {
-      expect(introText(fillOrgName(updates(), name))).toEqual([
-        "News and actions from us.",
-      ]);
+      expect(introText(fillOrgName(updates(), name, "contact-signup"))).toEqual(
+        ["News and actions from us."]
+      );
     }
   );
 
   test("leaves Contact us's intro, which names no org", () => {
-    expect(introText(fillOrgName(contact(), "Riverside Tenants"))).toEqual([
-      "Send us a message and we'll reply.",
+    expect(
+      introText(fillOrgName(contact(), "Riverside Tenants", "contact-form"))
+    ).toEqual(["Send us a message and we'll reply."]);
+  });
+
+  // fork PR 3, P3
+  test("puts the org's name in Member signup's intro, else keeps 'Join us.'", () => {
+    expect(
+      introText(fillOrgName(join(), "Riverside Tenants", "membership"))
+    ).toEqual(["Join Riverside Tenants."]);
+    expect(introText(fillOrgName(join(), " ", "membership"))).toEqual([
+      "Join us.",
     ]);
+    expect(introText(fillOrgName(join(), undefined, "membership"))).toEqual([
+      "Join us.",
+    ]);
+  });
+
+  test("fills only its own kind's line", () => {
+    expect(
+      introText(fillOrgName(join(), "Riverside Tenants", "contact-signup"))
+    ).toEqual(["Join us."]);
+    expect(
+      introText(fillOrgName(updates(), "Riverside Tenants", "membership"))
+    ).toEqual(["News and actions from us."]);
   });
 });
 

@@ -47,21 +47,24 @@ type Section = {
 /**
  * The site forms (docs/ORGANIZEOS-FORK.md section 9, "Site forms"; builder
  * forms spec 5.1): with `ORGANIZEOS_SITE_FORMS` on, the "Signups" section is
- * "Forms", listing the cards and the Email bar under the insert names, and the
- * stacked Signup Form is not offered; with it off, the cards are not offered.
+ * "Forms", listing the cards, the Email bar and Member signup under the insert
+ * names, and the stacked Signup Form is not offered; with it off, the cards
+ * and Member signup are not offered.
  */
 const formsSection: Section = {
   label: "Forms",
-  blocks: ["SignupFormCard", "SignupFormInline", "ContactFormCard"],
+  blocks: ["SignupFormCard", "SignupFormInline", "ContactFormCard", "JoinForm"],
 };
 
 const formsLabels: Record<string, string> = {
   SignupFormCard: "Email & SMS updates",
   SignupFormInline: "Email bar",
   ContactFormCard: "Contact us",
+  JoinForm: "Member signup",
 };
 
-const siteFormCards = ["SignupFormCard", "ContactFormCard"];
+// offered only with the switch on, in "More" and Find components too
+const siteFormCards = ["SignupFormCard", "ContactFormCard", "JoinForm"];
 
 /**
  * The Shop blocks, by name without the namespace. They are offered only while
