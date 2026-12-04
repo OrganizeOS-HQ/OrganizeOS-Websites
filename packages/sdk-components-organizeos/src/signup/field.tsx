@@ -19,7 +19,7 @@ import {
 import { useMergedRef } from "../form/merge-ref";
 import { isRequiredField } from "./forms-data";
 
-type FieldContextValue = {
+export type FieldContextValue = {
   name: string;
   /** The form's config for this field, undefined when the form lacks it. */
   config: FormFieldConfig | undefined;
@@ -28,7 +28,13 @@ type FieldContextValue = {
   error: string | undefined;
 };
 
-const FieldContext = createContext<FieldContextValue | undefined>(undefined);
+/**
+ * What a Field shares with its Label, Input and Message. Exported for the
+ * Join Form's Password Field, which provides its own fixed config.
+ */
+export const FieldContext = createContext<FieldContextValue | undefined>(
+  undefined
+);
 
 type FieldProps = ComponentProps<"div"> & {
   /** The form field's name, as the form names it (email, first_name, ...). */
@@ -145,6 +151,7 @@ const autoCompleteByName: Record<string, string> = {
   first_name: "given-name",
   last_name: "family-name",
   name: "name",
+  password: "new-password",
   phone: "tel",
   postal_code: "postal-code",
   zip: "postal-code",
@@ -159,6 +166,9 @@ const getAutoComplete = (name: string, type: string) => {
   }
   if (type === "phone" || type === "tel") {
     return "tel";
+  }
+  if (type === "password") {
+    return "new-password";
   }
 };
 
@@ -284,6 +294,21 @@ export const FieldInput = forwardRef<InputElement, FieldInputProps>(
           type="checkbox"
           value="true"
           defaultChecked={checked ?? defaultChecked}
+          ref={ref}
+        />
+      );
+    }
+    if (type === "password") {
+      // A password is never a designer's value: no value or defaultValue
+      // reaches the build or the server-rendered page.
+      return (
+        <input
+          {...common}
+          type="password"
+          minLength={field?.config?.minLength}
+          maxLength={getMaxLength(field?.config?.maxLength, props.maxLength)}
+          autoComplete="new-password"
+          placeholder={placeholder}
           ref={ref}
         />
       );

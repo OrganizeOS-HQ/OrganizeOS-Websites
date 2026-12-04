@@ -6,6 +6,9 @@ export {
   metaFieldMessage as FieldMessage,
 } from "./signup/field.ws";
 export { meta as SubmitButton } from "./signup/submit-button.ws";
+export { meta as JoinForm } from "./join/join-form.ws";
+export { meta as PasswordField } from "./join/password-field.ws";
+export { meta as TermsLine } from "./join/terms-line.ws";
 export { meta as RsvpForm } from "./rsvp/rsvp-form.ws";
 export { meta as Guests } from "./rsvp/guests.ws";
 export { meta as ShiftOptions } from "./rsvp/shift-options.ws";

@@ -58,7 +58,9 @@ import {
   pausedPropNames,
   pausedSvgTags,
   projectRedirectMayShip,
+  plainDataActionProps,
   propMayShip,
+  recordDataComponents,
   propNameMayRun,
   sitemapExcludesPage,
   tagPropNames,
@@ -897,6 +899,7 @@ describe("actionMayRun", () => {
       ["stored", node("Form")],
       ["signup", node(signupForm)],
       ["rsvp", node("@organizeos/site-components:RsvpForm")],
+      ["join", node("@organizeos/site-components:JoinForm")],
       ["rotation", node("@organizeos/site-components:RotationControl")],
       ["button", node("ws:element")],
     ]);
@@ -923,6 +926,7 @@ describe("actionMayRun", () => {
       ["webhook", "onStateChange"],
       ["signup", "onStateChange"],
       ["rsvp", "onStateChange"],
+      ["join", "onStateChange"],
       ["rotation", "onValueChange"],
     ]) {
       expect(named(holder, name, `${variable} = arg`), holder).toBe(true);
@@ -2771,7 +2775,7 @@ describe("propMayShip", () => {
     ).toBe(false);
   });
 
-  test("ships data of any type and shape on Collection, Signup Form, RSVP Form, Goal Progress and a ws:element that is not an object, and judges it on an object, a Box and a Radix trigger", () => {
+  test("ships data of any type and shape on Collection, Signup Form, RSVP Form, Join Form, Goal Progress and a ws:element that is not an object, and judges it on an object, a Box and a Radix trigger", () => {
     const shapes: Prop[] = [
       staticProp("data", "javascript:alert(1)"),
       staticProp("data", "x", "expression"),
@@ -2801,6 +2805,7 @@ describe("propMayShip", () => {
       { component: "ws:collection" },
       { component: "@organizeos/site-components:SignupForm" },
       { component: "@organizeos/site-components:RsvpForm" },
+      { component: "@organizeos/site-components:JoinForm" },
       { component: "@organizeos/site-components:GoalProgress" },
       { component: elementComponent, tag: "div" },
       { component: elementComponent },
@@ -2998,6 +3003,44 @@ describe("propMayShip", () => {
     expect(propMayShip({ component: "Box" }, prop, true, context)).toBe(true);
   });
 
+  // The Member signup card binds its state this way: without the Join Form
+  // on the list, a paused check would drop the action, and a visitor would
+  // never see Check your email, Invite only or Error.
+  test("ships the Join Form's onStateChange, as the card binds it, while paused", () => {
+    const join = "@organizeos/site-components:JoinForm";
+    const prop: ActionProp = {
+      ...actionProp(
+        [
+          {
+            args: ["state"],
+            code: `${encodeDataSourceVariable("v")} = state`,
+          },
+        ],
+        "onStateChange"
+      ),
+      instanceId: "form",
+    };
+    const context: ActionContext = {
+      instances: new Map([["form", { component: join, children: [] }]]),
+      pageRootIds: new Set(["form"]),
+      dataSources: new Map([
+        ["v", { type: "variable", scopeInstanceId: "form", name: "v" }],
+      ]),
+    };
+    expect(plainDataActionProps.get(join)).toEqual(new Set(["onStateChange"]));
+    expect(recordDataComponents.has(join)).toBe(true);
+    expect(propMayShip({ component: join }, prop, false, context)).toBe(true);
+    // another prop of the Join Form names no args while paused
+    expect(
+      propMayShip(
+        { component: join },
+        { ...prop, name: "onClick" },
+        false,
+        context
+      )
+    ).toBe(false);
+  });
+
   test("ships a Collection's item and key only as a parameter", () => {
     const list = { component: collectionComponent };
     const value = (type: Prop["type"], v: unknown, name = "item") =>
@@ -3129,7 +3172,7 @@ describe("withoutPausedProps", () => {
     ).toEqual({ id: "a" });
   });
 
-  test("keeps functions and safe addresses, and data of any value on a Collection, a Signup Form, a Goal Progress and a ws:element div", () => {
+  test("keeps functions and safe addresses, and data of any value on a Collection, a Signup Form, a Join Form, a Goal Progress and a ws:element div", () => {
     const onClick = () => {};
     const props = {
       href: "https://example.org",
@@ -3145,6 +3188,7 @@ describe("withoutPausedProps", () => {
     for (const instance of [
       { component: "ws:collection" },
       { component: "@organizeos/site-components:SignupForm" },
+      { component: "@organizeos/site-components:JoinForm" },
       { component: "@organizeos/site-components:GoalProgress" },
       { component: elementComponent, tag: "div" },
     ]) {

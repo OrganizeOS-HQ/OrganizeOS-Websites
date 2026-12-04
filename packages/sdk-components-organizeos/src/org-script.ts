@@ -627,6 +627,9 @@ export const recordDataComponents: ReadonlySet<string> = new Set([
   collectionComponent,
   "@organizeos/site-components:SignupForm",
   "@organizeos/site-components:RsvpForm",
+  // the Forms body, bound at insert as the Signup Form's (builder forms
+  // plan 2026-11-15, P11)
+  "@organizeos/site-components:JoinForm",
   // the Fundraisers body, bound at insert (builder donations spec 7.1)
   "@organizeos/site-components:GoalProgress",
 ]);
@@ -714,8 +717,8 @@ const actionArgMayRun = (arg: string) =>
 
 /**
  * The props through which a component passes its action plain data, by
- * component: a form's state (Resource Form, Webhook Form, Signup Form and
- * RSVP Form) and Rotation Control's tab, each a string, and a Resource Form's
+ * component: a form's state (Resource Form, Webhook Form, Signup Form, RSVP
+ * Form and Join Form) and Rotation Control's tab, each a string, and a Resource Form's
  * progress and result, each an object of strings, numbers, booleans, null
  * and arrays. A build stores a Resource Form or a Webhook Form under these
  * names, or as `Form` or `NativeForm`, which publishing reads as one of them
@@ -733,6 +736,7 @@ export const plainDataActionProps: ReadonlyMap<
   ["WebhookForm", new Set(["onStateChange"])],
   ["@organizeos/site-components:SignupForm", new Set(["onStateChange"])],
   ["@organizeos/site-components:RsvpForm", new Set(["onStateChange"])],
+  ["@organizeos/site-components:JoinForm", new Set(["onStateChange"])],
   ["@organizeos/site-components:RotationControl", new Set(["onValueChange"])],
 ]);
 
