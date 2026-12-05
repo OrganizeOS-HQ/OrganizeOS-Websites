@@ -301,8 +301,16 @@ export const createMemoryDb = () => {
       if (table !== "Build" && table !== "OrganizeosAgentSnapshot") {
         throw new Error(`memory db: update of ${table}`);
       }
+      // A save stamps the build with the database's own clock, never the
+      // machine's: a commit sends `new Date()`, which would make the busy
+      // window depend on the day the tests run.
+      const stamped =
+        table === "Build" &&
+        typeof (values as Record<string, unknown>).updatedAt === "string"
+          ? { ...values, updatedAt: new Date(clock).toISOString() }
+          : values;
       for (const row of rows) {
-        Object.assign(row, values);
+        Object.assign(row, stamped);
       }
       return { data: null, error: null, count: rows.length };
     };
