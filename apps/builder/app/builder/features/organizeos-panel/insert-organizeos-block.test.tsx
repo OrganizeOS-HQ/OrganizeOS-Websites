@@ -3623,6 +3623,119 @@ describe("a forms insert with the site forms switch on", () => {
     expect(parentOf(root.id)).toBe("firstBox");
   });
 
+  // fork PR 3 (plan 2026-11-15-builder-forms-fork-p3, Task 5, P1 to P3)
+  describe("Member signup", () => {
+    const joinCard = "@organizeos/site-components:JoinForm";
+
+    test("creates a membership form once, with F0 asked at the same time, then marks the root and reloads Forms", async () => {
+      setProject(withForms, { siteFormsEnabled: true });
+      // F0 answers only once F3 is asked: in parallel, or never
+      let releaseAccess = () => {};
+      const asked = new Promise<void>((resolve) => {
+        releaseAccess = resolve;
+      });
+      getFormsAccess.mockImplementation(async () => {
+        await asked;
+        return access;
+      });
+      createSiteForm.mockImplementation(async () => {
+        releaseAccess();
+        return created;
+      });
+
+      expect(await insertOrganizeosBlock(joinCard)).toBe(true);
+
+      expect(getFormsAccess).toHaveBeenCalledTimes(1);
+      expect(createSiteForm).toHaveBeenCalledTimes(1);
+      const [calledProject, body] = createSiteForm.mock.calls[0];
+      expect(calledProject).toBe(projectId);
+      expect(body).toEqual({
+        kind: "membership",
+        title: "Home: Member signup",
+        fields: [
+          { key: "name", required: true },
+          { key: "email", required: true },
+        ],
+        clientId: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+        ),
+      });
+      expect(JSON.stringify(body)).not.toContain("password");
+      const [root] = rootsOf(joinCard);
+      expect(root.label).toBe("Member signup");
+      expect(rootProps(root).record).toMatchObject({
+        type: "string",
+        value: formId,
+      });
+      expect(rootProps(root).siteForm).toMatchObject({
+        type: "string",
+        value: "membership",
+      });
+      expect(introText()).toEqual(["Join Riverside Tenants."]);
+      expect(invalidateResource).toHaveBeenCalledWith(
+        expect.objectContaining({ url: JSON.parse(formsResource.url) })
+      );
+      // the root reads the Forms catalog through its own binding
+      expect(rootProps(root).data).toMatchObject({ type: "expression" });
+      // no Field, and no prop, is keyed password: the Password Field is
+      // its own component
+      expect(
+        [...$props.get().values()].some(
+          (prop) => prop.type === "string" && prop.value === "password"
+        )
+      ).toBe(false);
+      expect(toastError).not.toHaveBeenCalled();
+    });
+
+    test("a failed F0 keeps 'Join us.'", async () => {
+      setProject(withForms, { siteFormsEnabled: true });
+      getFormsAccess.mockResolvedValue({ ok: false, error: "unavailable" });
+      expect(await insertOrganizeosBlock(joinCard)).toBe(true);
+      expect(introText()).toEqual(["Join us."]);
+    });
+
+    test("a lost F3 answer is retried once with the same clientId", async () => {
+      setProject(withForms, { siteFormsEnabled: true });
+      createSiteForm
+        .mockResolvedValueOnce({ ok: false, error: "lost" })
+        .mockResolvedValueOnce(created);
+      expect(await insertOrganizeosBlock(joinCard)).toBe(true);
+      expect(createSiteForm).toHaveBeenCalledTimes(2);
+      expect(createSiteForm.mock.calls[1][1].clientId).toBe(
+        createSiteForm.mock.calls[0][1].clientId
+      );
+    });
+
+    test("a failed create writes nothing and toasts", async () => {
+      setProject(withForms, { siteFormsEnabled: true });
+      const before = getStores();
+      createSiteForm.mockResolvedValue({ ok: false, error: "forbidden" });
+      expect(await insertOrganizeosBlock(joinCard)).toBe(false);
+      expect(getStores()).toEqual(before);
+      expect(toastError).toHaveBeenCalledWith(
+        "Couldn't create the form. Try again."
+      );
+    });
+
+    test("a locally refused insert calls no F3", async () => {
+      setProject(
+        { resources: [], dataSources: [] },
+        { siteFormsEnabled: true }
+      );
+      expect(await insertOrganizeosBlock(joinCard)).toBe(false);
+      expect(createSiteForm).not.toHaveBeenCalled();
+    });
+
+    test("with the switch off, it is refused, calling nothing", async () => {
+      setProject(withForms);
+      const before = getStores();
+      expect(await insertOrganizeosBlock(joinCard)).toBe(false);
+      expect(getStores()).toEqual(before);
+      expect(getFormsAccess).not.toHaveBeenCalled();
+      expect(createSiteForm).not.toHaveBeenCalled();
+    });
+  });
+
   test("with the switch off, a card is refused and the Email bar inserts as today, creating nothing", async () => {
     setProject(withForms);
     expect(await insertOrganizeosBlock(card)).toBe(false);

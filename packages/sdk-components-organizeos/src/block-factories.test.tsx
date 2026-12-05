@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { encodeDataSourceVariable } from "@webstudio-is/sdk";
 import { renderTemplate, ws } from "@webstudio-is/template";
+import { joinFormCardTemplate } from "./join-form.template";
 import { rotatingTabsTemplate } from "./rotating-tabs.template";
 import { rsvpFormTemplate } from "./rsvp-form.template";
 import {
@@ -21,6 +22,7 @@ test.each([
     template: signupFormInlineTemplate,
     name: "formState",
   },
+  { label: "Join Form", template: joinFormCardTemplate, name: "formState" },
   { label: "RSVP Form", template: rsvpFormTemplate, name: "rsvpState" },
   { label: "Rotating Tabs", template: rotatingTabsTemplate, name: "activeTab" },
 ])("two $label blocks in one render keep their own state", (block) => {

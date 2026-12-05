@@ -25,6 +25,10 @@ test("no source in the package uses dangerouslySetInnerHTML, but the org-script 
   // the template code the Signup Form and its Fields are built from
   expect(files).toContain(join("signup", "field.template.tsx"));
   expect(files).toContain("signup-form.template.tsx");
+  // the Join Form, whose Terms links are React elements
+  expect(files).toContain(join("join", "terms-line.tsx"));
+  expect(files).toContain(join("join", "join-parts.template.tsx"));
+  expect(files).toContain("join-form.template.tsx");
   const naming = files.filter(
     (path) =>
       /\.test\.tsx?$/.test(path) === false &&

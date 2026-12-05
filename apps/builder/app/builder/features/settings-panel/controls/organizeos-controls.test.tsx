@@ -64,6 +64,7 @@ vi.mock("~/builder/features/organizeos-panel/forms-api", () => ({
   saveFormSettings,
 }));
 import { resetDoorForms } from "~/builder/features/organizeos-panel/form-settings";
+import { addSignupField } from "~/builder/features/organizeos-panel/signup-fields";
 import { renderControl } from "./combined";
 import {
   getOrganizeosControl,
@@ -93,7 +94,8 @@ registerComponentLibrary({
 
 const ns = "@organizeos/site-components";
 const signupForm = `${ns}:SignupForm`;
-const [newsletter, contactForm] = formsBody.data;
+const joinForm = `${ns}:JoinForm`;
+const [newsletter, contactForm, membershipForm] = formsBody.data;
 
 // Radix's ScrollArea and the select observe their size
 class FakeResizeObserver {
@@ -117,10 +119,14 @@ const settle = () =>
  * A Signup Form whose `data` is bound to a variable holding the Forms body and
  * whose form is Newsletter.
  */
-const setProject = (template = organizeosTemplates.SignupForm.template) => {
+const setProject = (
+  template = organizeosTemplates.SignupForm.template,
+  record: string = newsletter.id
+) => {
   const data = renderData(<$.Body ws:id="bodyId">{template}</$.Body>);
   const formRoot = [...data.instances.values()].find(
-    (instance) => instance.component === signupForm
+    (instance) =>
+      instance.component === signupForm || instance.component === joinForm
   ) as Instance;
   const props = new Map(data.props);
   for (const prop of [
@@ -136,7 +142,7 @@ const setProject = (template = organizeosTemplates.SignupForm.template) => {
       instanceId: formRoot.id,
       name: "record",
       type: "string",
-      value: newsletter.id,
+      value: record,
     },
   ] satisfies Prop[]) {
     props.set(prop.id, prop);
@@ -257,6 +263,17 @@ describe("getOrganizeosControl", () => {
     expect(kind(signupForm, "action")).toBe("signup-after-submit");
     expect(kind(signupForm, "actionPage")).toBe("hidden");
     expect(kind(signupForm, "id")).toBeUndefined();
+  });
+
+  // fork PR 3, Task 6
+  test("the Join Form's rows are the Signup Form's, actionPage and siteForm hidden", () => {
+    expect(kind(joinForm, "record")).toBe("signup-record");
+    expect(kind(joinForm, "state")).toBe("signup-state");
+    expect(kind(joinForm, "data")).toBe("signup-fields");
+    expect(kind(joinForm, "action")).toBe("signup-after-submit");
+    expect(kind(joinForm, "actionPage")).toBe("hidden");
+    expect(kind(joinForm, "siteForm")).toBe("hidden");
+    expect(kind(`${ns}:PasswordField`, "id")).toBeUndefined();
   });
 
   test("a root's siteForm and a Field's fieldType, options and required have no row", () => {
@@ -923,5 +940,408 @@ describe("the Signup Form's Settings", () => {
     expect(
       overflowing.map((element) => element.outerHTML.slice(0, 80))
     ).toEqual([]);
+  });
+});
+
+// fork PR 3 (plan 2026-11-15-builder-forms-fork-p3, Task 6, P4, P5)
+describe("the Join Form's Form and State rows", () => {
+  const joinProject = (siteFormsEnabled = false) => {
+    const rootId = setProject(
+      organizeosTemplates.JoinForm.template,
+      membershipForm.id
+    );
+    $organizeosSite.set({ ...$organizeosSite.get()!, siteFormsEnabled });
+    return rootId;
+  };
+  const stateLabels = (host: HTMLElement) =>
+    Array.from(
+      host.querySelectorAll(
+        '[role="radio"][aria-label], [role="group"] button'
+      ),
+      (button) => button.getAttribute("aria-label")
+    ).filter((label) => label !== null);
+  const joinStates = [
+    "Initial",
+    "Submitting",
+    "Check email",
+    "Invite only",
+    "Error",
+    "Unavailable",
+  ];
+
+  test("reads Form, State, Fields and After submit in that order", async () => {
+    const host = await renderPanel(joinProject());
+    const positions = ["Form", "State", "Fields", "After submit"].map((label) =>
+      Array.from(host.querySelectorAll("*")).findIndex(
+        (element) =>
+          element.children.length === 0 && element.textContent === label
+      )
+    );
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(host.textContent).toContain("Join us");
+    expect(host.textContent).not.toContain("Org defaults");
+  });
+
+  test.each([false, true])(
+    "State shows the Join Form's six buttons, Invite only among them, with the switch %s",
+    async (siteFormsEnabled) => {
+      const host = await renderPanel(joinProject(siteFormsEnabled));
+      expect(stateLabels(host)).toEqual(joinStates);
+      const invite = host.querySelector('[aria-label="Invite only"]');
+      expect(invite?.querySelector("svg")).not.toBeNull();
+    }
+  );
+
+  test.each([false, true])(
+    "a Signup Form's State keeps its six shipped states, with the switch %s",
+    async (siteFormsEnabled) => {
+      setProject();
+      $organizeosSite.set({ ...$organizeosSite.get()!, siteFormsEnabled });
+      const host = await renderPanel(
+        [...$instances.get().values()].find(
+          (instance) => instance.component === signupForm
+        )!.id
+      );
+      expect(stateLabels(host)).toEqual([
+        "Initial",
+        "Submitting",
+        "Success",
+        "Check email",
+        "Error",
+        "Unavailable",
+      ]);
+    }
+  );
+
+  test("with the switch on, the Form row lists membership forms, then New form", async () => {
+    const host = await renderPanel(joinProject(true));
+    const combobox = host.querySelector<HTMLElement>('[role="combobox"]');
+    await userEvent.click(combobox as HTMLElement);
+    const options = Array.from(
+      document.querySelectorAll('[role="option"]'),
+      (option) => option.textContent
+    );
+    expect(options).toEqual(["Join us", "New form"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  test("no row is wider than a 240px panel", async () => {
+    const host = await renderPanel(joinProject(), 240);
+    await userEvent.click(
+      Array.from(host.querySelectorAll("label")).find(
+        (label) => label.textContent === "Page"
+      ) as HTMLLabelElement
+    );
+    await settle();
+    const { right } = host.getBoundingClientRect();
+    const controls = host.querySelectorAll("[data-organizeos-control]");
+    expect(controls).toHaveLength(4);
+    const overflowing = Array.from(controls)
+      .flatMap((control) => Array.from(control.querySelectorAll("*")))
+      .filter((element) => element.getBoundingClientRect().right > right + 0.5);
+    expect(
+      overflowing.map((element) => element.outerHTML.slice(0, 80))
+    ).toEqual([]);
+  });
+});
+
+// fork PR 3 (plan 2026-11-15-builder-forms-fork-p3, Task 7, P6 to P8)
+describe("the Join Form's Fields", () => {
+  const siteMembership = {
+    ...membershipForm,
+    id: "71000000-0000-4000-8000-000000000007",
+    name: "Home: Member signup",
+    site: true,
+    fields: [
+      { name: "name", label: "Full name", type: "text", required: true },
+      { name: "email", label: "Email", type: "email", required: true },
+    ],
+  };
+  const membershipCatalog = {
+    fields: [
+      {
+        key: "email",
+        label: "Email",
+        type: "email",
+        locked: true,
+        custom: false,
+      },
+      {
+        key: "name",
+        label: "Full name",
+        type: "text",
+        locked: true,
+        custom: false,
+      },
+      {
+        key: "phone",
+        label: "Phone",
+        type: "phone",
+        locked: false,
+        custom: false,
+      },
+      {
+        key: "address_line1",
+        label: "Address",
+        type: "text",
+        locked: false,
+        custom: false,
+      },
+      {
+        key: "cf_1",
+        label: "Shirt size",
+        type: "text",
+        locked: false,
+        custom: true,
+      },
+    ],
+    lists: [],
+  };
+  const withData = (rootId: string, body: object) => {
+    $dataSources.set(
+      new Map($dataSources.get()).set("forms-variable", {
+        type: "variable",
+        id: "forms-variable",
+        scopeInstanceId: rootId,
+        name: "Forms",
+        value: { type: "json", value: body },
+      })
+    );
+  };
+  /** A marked Join Form on its site membership form, as the insert leaves it. */
+  const markedJoin = () => {
+    const rootId = setProject(
+      organizeosTemplates.JoinForm.template,
+      siteMembership.id
+    );
+    withData(rootId, { data: [...formsBody.data, siteMembership] });
+    const props = new Map($props.get());
+    props.set("mark", {
+      id: "mark",
+      instanceId: rootId,
+      name: "siteForm",
+      type: "string",
+      value: "membership",
+    });
+    $props.set(props);
+    $organizeosSite.set({ ...$organizeosSite.get()!, siteFormsEnabled: true });
+    getFormsCatalog.mockResolvedValue({ ok: true, value: membershipCatalog });
+    return rootId;
+  };
+  const partRows = (host: HTMLElement) =>
+    Array.from(host.querySelectorAll("[data-join-part]"));
+  const warningOf = (host: HTMLElement) =>
+    host.querySelector("[data-signup-warning]")?.textContent;
+  const removePart = (component: string) => {
+    const part = fieldlessOf(component);
+    const instances = new Map($instances.get());
+    for (const instance of instances.values()) {
+      instances.set(instance.id, {
+        ...instance,
+        children: instance.children.filter(
+          (child) => child.type !== "id" || child.value !== part.id
+        ),
+      });
+    }
+    instances.delete(part.id);
+    act(() => $instances.set(instances));
+  };
+  const fieldlessOf = (component: string) =>
+    [...$instances.get().values()].find(
+      (instance) => instance.component === `${ns}:${component}`
+    ) as Instance;
+
+  test("a marked Join Form lists Full name and Email, locked, then Password and Terms with a lock and nothing else", async () => {
+    const host = await renderPanel(markedJoin());
+    const rows = Array.from(host.querySelectorAll("[data-site-field]"));
+    expect(rows.map((row) => row.getAttribute("data-site-field"))).toEqual([
+      "name",
+      "email",
+    ]);
+    for (const row of rows) {
+      expect(row.querySelector('[aria-label="Locked"]')).not.toBeNull();
+    }
+    expect(partRows(host).map((row) => row.textContent)).toEqual([
+      "Password",
+      "Terms",
+    ]);
+    for (const row of partRows(host)) {
+      expect(row.querySelector('[aria-label="Locked"]')).not.toBeNull();
+      expect(row.querySelectorAll("button")).toHaveLength(0);
+      expect(row.querySelector("svg[aria-hidden]")).toBeNull();
+    }
+    expect(warningOf(host)).toBeUndefined();
+  });
+
+  test("deleting Terms shows a + and Missing: Terms; the + puts one line back under the Submit Button, one undo", async () => {
+    const host = await renderPanel(markedJoin());
+    removePart("TermsLine");
+    await settle();
+    expect(warningOf(host)).toBe("Missing: Terms");
+    const add = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add Terms"]'
+    );
+    expect(add).not.toBeNull();
+    const depth = serverSyncStore.transactionManager.currentStack.length;
+    await act(async () => add?.click());
+    await settle();
+    const content = [...$instances.get().values()].find(
+      (instance) => instance.label === "Form Content"
+    ) as Instance;
+    const components = content.children.map(
+      (child) => $instances.get().get(child.value)?.component
+    );
+    expect(
+      components.filter((name) => name === `${ns}:TermsLine`)
+    ).toHaveLength(1);
+    expect(components.indexOf(`${ns}:TermsLine`)).toBe(
+      components.indexOf(`${ns}:SubmitButton`) + 1
+    );
+    expect(serverSyncStore.transactionManager.currentStack.length).toBe(
+      depth + 1
+    );
+    expect(warningOf(host)).toBeUndefined();
+  });
+
+  test("deleting Password shows Add Password and Missing: Password", async () => {
+    const host = await renderPanel(markedJoin());
+    removePart("PasswordField");
+    await settle();
+    expect(warningOf(host)).toBe("Missing: Password");
+    expect(
+      host.querySelector('button[aria-label="Add Password"]')
+    ).not.toBeNull();
+  });
+
+  test("removing the Full name Field gives Missing: Full name", async () => {
+    const rootId = markedJoin();
+    const host = await renderPanel(rootId);
+    const nameField = fieldInstances().find((instance) =>
+      [...$props.get().values()].some(
+        (prop) =>
+          prop.instanceId === instance.id &&
+          prop.name === "field" &&
+          prop.value === "name"
+      )
+    ) as Instance;
+    const instances = new Map($instances.get());
+    for (const instance of instances.values()) {
+      instances.set(instance.id, {
+        ...instance,
+        children: instance.children.filter(
+          (child) => child.type !== "id" || child.value !== nameField.id
+        ),
+      });
+    }
+    act(() => $instances.set(instances));
+    await settle();
+    expect(warningOf(host)).toBe("Missing: Full name");
+  });
+
+  test("Add lists the membership catalog the root lacks, with no First or Last name", async () => {
+    const host = await renderPanel(markedJoin());
+    await userEvent.click(
+      host.querySelector('button[aria-label="Add field"]') as HTMLElement
+    );
+    const items = Array.from(
+      document.querySelectorAll('[role="menuitem"]'),
+      (item) => item.textContent
+    );
+    expect(items).toEqual(["Phone", "Address", "Shirt size"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  test("Lists, Confirm by email and Notify draw nothing for a Join Form", async () => {
+    listDoorForms.mockResolvedValue({ ok: true, value: [] });
+    const host = await renderPanel(markedJoin());
+    const labels = Array.from(
+      host.querySelectorAll("label"),
+      (label) => label.textContent
+    );
+    for (const label of ["Lists", "Confirm by email", "Notify"]) {
+      expect(labels).not.toContain(label);
+    }
+  });
+
+  test("an unmarked Join Form on the CRM membership form lists Email, Password, Full name and Terms, locked while there", async () => {
+    const rootId = setProject(
+      organizeosTemplates.JoinForm.template,
+      membershipForm.id
+    );
+    const host = await renderPanel(rootId);
+    const labels = Array.from(host.querySelectorAll("label"))
+      .map((label) => label.textContent)
+      .filter((label) =>
+        ["Email", "Password", "Full name", "Terms"].includes(label ?? "")
+      );
+    expect(labels).toEqual(["Email", "Password", "Full name", "Terms"]);
+    for (const label of labels) {
+      const box = checkbox(host, label as string);
+      expect(box?.disabled, label as string).toBe(true);
+      expect(box?.getAttribute("data-state")).toBe("checked");
+    }
+    // a deleted Terms line unchecks its row, which checking puts back
+    removePart("TermsLine");
+    await settle();
+    expect(warningOf(host)).toBe("Missing: Terms");
+    const terms = checkbox(host, "Terms");
+    expect(terms?.disabled).toBe(false);
+    await userEvent.click(terms as HTMLElement);
+    await settle();
+    expect(fieldlessOf("TermsLine")).toBeDefined();
+    expect(checkbox(host, "Terms")?.getAttribute("data-state")).toBe("checked");
+  });
+
+  test("Missing: Email first, and No form with no record", async () => {
+    const rootId = setProject(
+      organizeosTemplates.JoinForm.template,
+      membershipForm.id
+    );
+    const host = await renderPanel(rootId);
+    const emailField = fieldInstances().find((instance) =>
+      [...$props.get().values()].some(
+        (prop) =>
+          prop.instanceId === instance.id &&
+          prop.name === "field" &&
+          prop.value === "email"
+      )
+    ) as Instance;
+    const instances = new Map($instances.get());
+    for (const instance of instances.values()) {
+      instances.set(instance.id, {
+        ...instance,
+        children: instance.children.filter(
+          (child) => child.type !== "id" || child.value !== emailField.id
+        ),
+      });
+    }
+    act(() => $instances.set(instances));
+    removePart("TermsLine");
+    await settle();
+    expect(warningOf(host)).toBe("Missing: Email");
+    act(() => root?.unmount());
+    container?.remove();
+    const noRecord = setProject(organizeosTemplates.JoinForm.template, "");
+    const second = await renderPanel(noRecord);
+    expect(warningOf(second)).toBe("No form");
+  });
+
+  test("on a marked root, a pasted Field keyed password shows Not in form: password", async () => {
+    const rootId = markedJoin();
+    const host = await renderPanel(rootId);
+    // a Field keyed password, as a paste brings it
+    await act(async () => {
+      await addSignupField(rootId, {
+        name: "password",
+        label: "Password",
+        type: "text",
+        required: false,
+        options: null,
+      });
+    });
+    await settle();
+    expect(fieldNames()).toEqual(["name", "email", "password"]);
+    expect(warningOf(host)).toBe("Not in form: password");
   });
 });

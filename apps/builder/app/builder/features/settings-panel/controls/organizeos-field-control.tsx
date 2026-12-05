@@ -2,7 +2,6 @@ import { useId } from "react";
 import { useStore } from "@nanostores/react";
 import { validatePrimitiveValue } from "@webstudio-is/project-build/runtime";
 import { Select } from "@webstudio-is/design-system";
-import { resolveSignupForm } from "@organizeos/site-components/forms-data";
 import { BindableExpressionControl } from "~/builder/shared/bindable-expression";
 import {
   $propValuesByInstanceSelector,
@@ -14,6 +13,7 @@ import {
   type FormField,
   changeSignupFieldName,
   findSignupFormRoot,
+  resolveFormRoot,
 } from "~/builder/features/organizeos-panel/signup-fields";
 import {
   type ControlProps,
@@ -59,7 +59,11 @@ export const getFieldNameOptions = (
   return { options, selected };
 };
 
-/** The fields of the form the selected Field's closest Signup Form uses. */
+/**
+ * The fields of the form the selected Field's closest form root uses: under
+ * a Join Form, Email and its form's fields, never Password or Terms (fork PR
+ * 3, P8).
+ */
 const useRootFields = () => {
   const selector = useStore($selectedInstanceSelector);
   const instances = useStore($instances);
@@ -73,8 +77,13 @@ const useRootFields = () => {
       ? undefined
       : propValues.get(getInstanceKey(rootSelector));
   return (
-    resolveSignupForm(rootProps?.get("record"), rootProps?.get("data"))
-      .fields ?? []
+    resolveFormRoot(
+      rootSelector === undefined
+        ? undefined
+        : instances.get(rootSelector[0])?.component,
+      rootProps?.get("record"),
+      rootProps?.get("data")
+    ).fields ?? []
   );
 };
 

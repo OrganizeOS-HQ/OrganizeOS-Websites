@@ -434,8 +434,9 @@ describe("$organizeosComponentGroups", () => {
     }
   );
 
-  // builder forms spec 5.1; plan 2026-11-13-builder-forms-fork-p2, Task 8, P9
-  test("with the site forms switch on, a Forms group lists Email & SMS updates, Email bar and Contact us, and not the stacked Signup Form", () => {
+  // builder forms spec 5.1; plan 2026-11-13-builder-forms-fork-p2, Task 8,
+  // P9; fork PR 3, P2: Member signup last
+  test("with the site forms switch on, a Forms group lists Email & SMS updates, Email bar, Contact us and Member signup, and not the stacked Signup Form", () => {
     registerLibrary(organizeosTemplates);
     $organizeosSite.set({ ...site, siteFormsEnabled: true });
     const metasOf = $organizeosComponentGroups.get()[0].metas;
@@ -444,12 +445,14 @@ describe("$organizeosComponentGroups", () => {
         `${namespace}:SignupFormCard`,
         `${namespace}:SignupFormInline`,
         `${namespace}:ContactFormCard`,
+        `${namespace}:JoinForm`,
       ].includes(meta.name)
     );
     expect(forms.map((meta) => [meta.name, meta.label])).toEqual([
       [`${namespace}:SignupFormCard`, "Email & SMS updates"],
       [`${namespace}:SignupFormInline`, "Email bar"],
       [`${namespace}:ContactFormCard`, "Contact us"],
+      [`${namespace}:JoinForm`, "Member signup"],
     ]);
     expect(metasOf.map((meta) => meta.name)).not.toContain(
       `${namespace}:SignupForm`
@@ -458,22 +461,38 @@ describe("$organizeosComponentGroups", () => {
       siteForms: true,
     });
     expect(
-      blocks.find((section) => section.label === "Forms")?.blocks.length
-    ).toBe(3);
+      blocks
+        .find((section) => section.label === "Forms")
+        ?.blocks.map((block) => block.label)
+    ).toEqual([
+      "Email & SMS updates",
+      "Email bar",
+      "Contact us",
+      "Member signup",
+    ]);
     expect(blocks.map((section) => section.label)).not.toContain("Signups");
+    expect(blocks.map((section) => section.label)).not.toContain("More");
   });
 
   test.each([undefined, false])(
-    "with the site forms switch %s, Signups as today and neither card offered, More included",
+    "with the site forms switch %s, Signups as today and neither card nor Member signup offered, More and Find components included",
     (siteFormsEnabled) => {
       registerLibrary(organizeosTemplates);
       $organizeosSite.set({ ...site, siteFormsEnabled });
-      const names = $organizeosComponentGroups
-        .get()
-        .flatMap((group) => group.metas.map((meta) => meta.name));
+      const groups = $organizeosComponentGroups.get();
+      const names = groups.flatMap((group) =>
+        group.metas.map((meta) => meta.name)
+      );
       expect(names).not.toContain(`${namespace}:SignupFormCard`);
       expect(names).not.toContain(`${namespace}:ContactFormCard`);
+      expect(names).not.toContain(`${namespace}:JoinForm`);
       expect(names).toContain(`${namespace}:SignupForm`);
+      const sections = groupOrganizeosBlocks($registeredTemplates.get(), metas);
+      expect(sections.map((section) => section.label)).not.toContain("More");
+      const found = withOrganizeosGroups([], groups, { search: "Join" });
+      expect(
+        found.flatMap((group) => group.metas.map((meta) => meta.name))
+      ).not.toContain(`${namespace}:JoinForm`);
     }
   );
 
@@ -516,7 +535,7 @@ describe("$organizeosComponentGroups", () => {
       .get()[0]
       .metas.map((meta) => meta.name);
     expect(names.indexOf(`${namespace}:DonationForm`)).toBe(
-      names.indexOf(`${namespace}:ContactFormCard`) + 1
+      names.indexOf(`${namespace}:JoinForm`) + 1
     );
   });
 

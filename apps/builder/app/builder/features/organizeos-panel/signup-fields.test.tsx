@@ -61,9 +61,13 @@ import {
   isSignupDataBound,
   listRootFields,
   removeSignupField,
+  resolveFormRoot,
+  restoreJoinPart,
   restoreSignupFormData,
   signupFormComponent,
 } from "./signup-fields";
+import { emitCommand } from "~/builder/shared/commands";
+import forms from "../../../../../../packages/sdk-components-organizeos/src/__fixtures__/forms.json";
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("~/shared/builder-api", () => ({
@@ -395,6 +399,8 @@ describe("listRootFields and getFieldRows", () => {
           order: ["email", "company"],
           bound: [],
           hasSubmit: true,
+          hasPassword: false,
+          hasTerms: false,
         },
         failedLoads: false,
         dataBound: true,
@@ -1042,12 +1048,19 @@ describe("getSignupWarning", () => {
   });
   const present = (
     names: string[],
-    { hasSubmit = true, bound = [] as string[] } = {}
+    {
+      hasSubmit = true,
+      bound = [] as string[],
+      hasPassword = false,
+      hasTerms = false,
+    } = {}
   ): ReturnType<typeof listRootFields> => ({
     byName: new Map(names.map((name) => [name, [`id-${name}`]])),
     order: Array.from(new Set(names)),
     bound,
     hasSubmit,
+    hasPassword,
+    hasTerms,
   });
   const warn = (input: Partial<Parameters<typeof getSignupWarning>[0]> = {}) =>
     getSignupWarning({
@@ -1305,5 +1318,284 @@ describe("getSignupWarning for a site form", () => {
         },
       } as Partial<Parameters<typeof getSignupWarning>[0]>)
     ).toBe("Form not found");
+  });
+});
+
+// fork PR 3 (plan 2026-11-15-builder-forms-fork-p3, Task 7, P6 to P8)
+describe("the Join Form's Fields logic", () => {
+  const joinForm = `${ns}:JoinForm`;
+  const MEMBERSHIP = forms.data[2];
+  const setJoinForm = () => {
+    setProject(
+      <$.Body ws:id="bodyId">{organizeosTemplates.JoinForm.template}</$.Body>
+    );
+    const root = instancesOf(joinForm)[0];
+    selectInstance([root.id, "bodyId"]);
+    return root.id;
+  };
+  const partOf = (component: string) => instancesOf(`${ns}:${component}`);
+  const deletePart = (component: string) => {
+    const [part] = partOf(component);
+    const ids = new Set([part.id]);
+    for (const instance of $instances.get().values()) {
+      if (ids.has(instance.id)) {
+        for (const child of instance.children) {
+          if (child.type === "id") {
+            ids.add(child.value);
+          }
+        }
+      }
+    }
+    const instances = new Map($instances.get());
+    for (const instance of instances.values()) {
+      instances.set(instance.id, {
+        ...instance,
+        children: instance.children.filter(
+          (child) => child.type !== "id" || child.value !== part.id
+        ),
+      });
+    }
+    for (const id of ids) {
+      instances.delete(id);
+    }
+    $instances.set(instances);
+  };
+  const contentChildren = () =>
+    childComponents(byLabel("Form Content")?.id as string).map((component) =>
+      typeof component === "string" ? component.split(":")[1] : component
+    );
+
+  test("listRootFields reports the Password Field and the Terms line; they are no Fields", () => {
+    const rootId = setJoinForm();
+    expect(rootFields(rootId)).toMatchObject({
+      order: ["name", "email"],
+      hasPassword: true,
+      hasTerms: true,
+    });
+    deletePart("TermsLine");
+    expect(rootFields(rootId).hasTerms).toBe(false);
+    // a Signup Form has neither
+    const signupId = setSignupForm();
+    expect(rootFields(signupId)).toMatchObject({
+      hasPassword: false,
+      hasTerms: false,
+    });
+  });
+
+  test("restoreJoinPart puts Terms under the Submit Button, in one undo", async () => {
+    const rootId = setJoinForm();
+    deletePart("TermsLine");
+    serverSyncStore.transactionManager.currentStack = [];
+    expect(await restoreJoinPart(rootId, "terms")).toBe(true);
+    expect(partOf("TermsLine")).toHaveLength(1);
+    const children = contentChildren();
+    expect(children.indexOf("TermsLine")).toBe(
+      children.indexOf("SubmitButton") + 1
+    );
+    expect(serverSyncStore.transactionManager.currentStack).toHaveLength(1);
+    // a second call adds no second line
+    expect(await restoreJoinPart(rootId, "terms")).toBe(true);
+    expect(partOf("TermsLine")).toHaveLength(1);
+    emitCommand("undo");
+    expect(partOf("TermsLine")).toHaveLength(0);
+  });
+
+  test("restoreJoinPart with no Submit Button and no Form Content puts Terms last in the root, never in the heading", async () => {
+    const rootId = setJoinForm();
+    deletePart("TermsLine");
+    deletePart("SubmitButton");
+    const content = byLabel("Form Content") as Instance;
+    $instances.set(
+      new Map($instances.get()).set(content.id, {
+        ...content,
+        label: "Renamed",
+      })
+    );
+    expect(await restoreJoinPart(rootId, "terms")).toBe(true);
+    const [terms] = partOf("TermsLine");
+    const root = $instances.get().get(rootId) as Instance;
+    expect(root.children.at(-1)).toEqual({ type: "id", value: terms.id });
+  });
+
+  test("restoreJoinPart puts Password after the Email Field, else after the last Field", async () => {
+    const rootId = setJoinForm();
+    deletePart("PasswordField");
+    expect(await restoreJoinPart(rootId, "password")).toBe(true);
+    const [password] = partOf("PasswordField");
+    const content = byLabel("Form Content") as Instance;
+    const ids = content.children.map((child) => child.value);
+    const [emailId] = rootFields(rootId).byName.get("email") ?? [];
+    expect(ids.indexOf(password.id)).toBe(ids.indexOf(emailId) + 1);
+    // its input is a password input of its own: no Field, no field prop
+    expect(rootFields(rootId).order).toEqual(["name", "email"]);
+    deletePart("PasswordField");
+    await removeSignupField(rootId, "email");
+    expect(await restoreJoinPart(rootId, "password")).toBe(true);
+    const after = (byLabel("Form Content") as Instance).children.map(
+      (child) => child.value
+    );
+    const [nameId] = rootFields(rootId).byName.get("name") ?? [];
+    expect(after.indexOf(partOf("PasswordField")[0].id)).toBe(
+      after.indexOf(nameId) + 1
+    );
+  });
+
+  test("resolveFormRoot gives a Join Form Email and its form's fields, never Password", () => {
+    expect(
+      resolveFormRoot(joinForm, MEMBERSHIP.id, forms).fields?.map(
+        (item) => item.name
+      )
+    ).toEqual(["email", "name"]);
+    expect(resolveFormRoot(joinForm, "", forms)).toMatchObject({
+      unavailable: "none",
+      join: true,
+    });
+    expect(resolveFormRoot(joinForm, forms.data[0].id, forms)).toMatchObject({
+      unavailable: "kind",
+    });
+    expect(resolveFormRoot(signupFormComponent, "", forms)).toMatchObject({
+      unavailable: undefined,
+      join: false,
+    });
+  });
+
+  test("after a Form change or a row check, no Field under a Join Form is keyed password or website", async () => {
+    const rootId = setJoinForm();
+    const reserved = [
+      field("email", "Email", { type: "email", required: true }),
+      field("password", "Password", { required: true }),
+      field("website", "Website", { required: true }),
+      field("name", "Full name", { required: true }),
+    ];
+    await changeSignupForm(rootId, MEMBERSHIP.id, reserved);
+    const resolved = resolveFormRoot(joinForm, MEMBERSHIP.id, {
+      data: [{ ...MEMBERSHIP, fields: reserved }],
+    });
+    for (const item of resolved.fields ?? []) {
+      await addSignupField(rootId, item);
+    }
+    expect(rootFields(rootId).order).toEqual(["name", "email"]);
+  });
+
+  describe("getSignupWarning", () => {
+    const email = field("email", "Email", { type: "email", required: true });
+    const name = field("name", "Full name", { required: true });
+    const warn = (
+      names: string[],
+      extra: Partial<Parameters<typeof getSignupWarning>[0]> = {},
+      parts = { hasPassword: true, hasTerms: true }
+    ) =>
+      getSignupWarning({
+        nested: false,
+        dataBound: true,
+        data: {},
+        resolution: {
+          formId: "f",
+          fields: [email, name],
+          unavailable: undefined,
+          site: false,
+          join: true,
+        },
+        rootFields: {
+          byName: new Map(names.map((key) => [key, [key]])),
+          order: names,
+          bound: [],
+          hasSubmit: true,
+          ...parts,
+        },
+        failedLoads: false,
+        ...extra,
+      });
+
+    test("nothing when all is well, and nothing while data loads", () => {
+      expect(warn(["name", "email"])).toBeUndefined();
+      expect(warn([], { data: undefined })).toBeUndefined();
+    });
+
+    test("No form for a Join Form with no record", () => {
+      expect(
+        warn(["name", "email"], {
+          resolution: resolveFormRoot(joinForm, "", forms),
+        })
+      ).toBe("No form");
+    });
+
+    test("Form not found for a record, a kind or malformed data", () => {
+      for (const resolution of [
+        resolveFormRoot(joinForm, "missing", forms),
+        resolveFormRoot(joinForm, forms.data[0].id, forms),
+        resolveFormRoot(joinForm, MEMBERSHIP.id, { nope: true }),
+      ]) {
+        expect(warn(["name", "email"], { resolution })).toBe("Form not found");
+      }
+    });
+
+    test("P8's order, first applicable only, on an unmarked root", () => {
+      const none = { hasPassword: false, hasTerms: false };
+      expect(warn([], { nested: true }, none)).toBe("Nested in a form");
+      expect(warn([], {}, none)).toBe("Missing: Email");
+      expect(warn(["email"], {}, none)).toBe("Missing: Full name");
+      expect(warn(["email", "name"], {}, none)).toBe("Missing: Password");
+      expect(
+        warn(["email", "name"], {}, { hasPassword: true, hasTerms: false })
+      ).toBe("Missing: Terms");
+      expect(
+        warn(["email", "name"], {}, { hasPassword: true, hasTerms: true })
+      ).toBeUndefined();
+      expect(warn(["email", "name", "password"])).toBe("Not in form: password");
+    });
+
+    test("Missing: Email first on a marked root too, then the kind's locked keys", () => {
+      const marked = {
+        siteForm: true,
+        lockedFields: [{ name: "name", label: "Full name" }],
+      };
+      expect(warn([], marked)).toBe("Missing: Email");
+      expect(warn(["email"], marked)).toBe("Missing: Full name");
+      expect(warn(["email", "name"], marked)).toBeUndefined();
+      expect(
+        warn(["email", "name"], marked, { hasPassword: true, hasTerms: false })
+      ).toBe("Missing: Terms");
+    });
+
+    test("on a marked root, a blank or reserved key is Not in form; another key is not", () => {
+      const marked = { siteForm: true };
+      expect(warn(["email", "name", "phone"], marked)).toBeUndefined();
+      expect(warn(["email", "name", "password"], marked)).toBe(
+        "Not in form: password"
+      );
+      expect(warn(["email", "name", "website"], marked)).toBe(
+        "Not in form: website"
+      );
+      expect(warn(["email", "name", ""], marked)).toBe("Not in form: (blank)");
+    });
+
+    test("a marked Contact us root without a Message Field: Missing: Message", () => {
+      const message = field("message", "Message", { required: true });
+      expect(
+        getSignupWarning({
+          nested: false,
+          dataBound: true,
+          data: {},
+          resolution: {
+            formId: "f",
+            fields: [email, message],
+            unavailable: undefined,
+            site: true,
+          },
+          rootFields: {
+            byName: new Map([["email", ["e"]]]),
+            order: ["email"],
+            bound: [],
+            hasSubmit: true,
+            hasPassword: false,
+            hasTerms: false,
+          },
+          failedLoads: false,
+          siteForm: true,
+          lockedFields: [{ name: "message", label: "Message" }],
+        })
+      ).toBe("Missing: Message");
+    });
   });
 });

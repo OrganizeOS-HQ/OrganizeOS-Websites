@@ -27,12 +27,10 @@ import {
   ExternalLinkIcon,
   FormTextFieldIcon,
   LoadingDotsIcon,
+  LockIcon,
   XCircledFilledIcon,
 } from "@webstudio-is/icons";
-import {
-  parseFormsData,
-  resolveSignupForm,
-} from "@organizeos/site-components/forms-data";
+import { parseFormsData } from "@organizeos/site-components/forms-data";
 import {
   $organizeosSite,
   $propValuesByInstanceSelector,
@@ -46,8 +44,11 @@ import {
   formKindOf,
   isMarkedSiteForm,
   formStatesFor,
+  joinFormStates,
+  lockedFieldsOf,
   matchFieldsToSiteForm,
   pointAtNewSiteForm,
+  signupFormStates,
   siteFormRecordOptions,
 } from "~/builder/features/organizeos-panel/site-forms";
 import { $dataSourceVariables } from "~/shared/nano-states/variables";
@@ -62,8 +63,11 @@ import {
   getSignupWarning,
   isNestedInForm,
   isSignupDataBound,
+  joinFormComponent,
   listRootFields,
   removeSignupField,
+  resolveFormRoot,
+  restoreJoinPart,
   restoreSignupFormData,
   signupFormComponent,
 } from "~/builder/features/organizeos-panel/signup-fields";
@@ -143,7 +147,8 @@ export const getOrganizeosControl = ({
   instanceSelector: undefined | InstanceSelector;
   instances?: Instances;
 }): undefined | OrganizeosControlKind => {
-  if (component === signupFormComponent) {
+  // the Join Form's rows are the Signup Form's (fork PR 3, Task 6)
+  if (component === signupFormComponent || component === joinFormComponent) {
     switch (propName) {
       case "record":
         return "signup-record";
@@ -318,7 +323,11 @@ const TruncatedLabel = ({
  */
 /** The shipped Form change: `record`, and the new form's missing required Fields. */
 const changeToForm = (instanceId: Instance["id"], record: string) => {
-  const { fields } = resolveSignupForm(record, $selectedInstanceDataProp.get());
+  const { fields } = resolveFormRoot(
+    $instances.get().get(instanceId)?.component,
+    record,
+    $selectedInstanceDataProp.get()
+  );
   void changeSignupForm(
     instanceId,
     record,
@@ -348,7 +357,9 @@ const SiteFormRecordControl = (props: ControlProps<"text">) => {
   return (
     <OrganizeosRecordControl
       {...props}
-      transformOptions={(options) => siteFormRecordOptions(options, data, kind)}
+      transformOptions={(options, selected) =>
+        siteFormRecordOptions(options, data, kind, selected)
+      }
       after={
         url === undefined ? undefined : (
           <Tooltip content="Open in CRM">
@@ -413,6 +424,8 @@ const states = [
   { value: "submitting", label: "Submitting", icon: <LoadingDotsIcon /> },
   { value: "success", label: "Success", icon: <CheckCircleIcon /> },
   { value: "confirm-email", label: "Check email", icon: <EmailIcon /> },
+  // the Join Form's (fork PR 3, P5)
+  { value: "invite-only", label: "Invite only", icon: <LockIcon /> },
   { value: "error", label: "Error", icon: <AlertCircleIcon /> },
   { value: "unavailable", label: "Unavailable", icon: <XCircledFilledIcon /> },
 ] as const;
@@ -440,14 +453,20 @@ const SignupStateControl = ({
   prop,
   computedValue,
 }: ControlProps<"text">) => {
-  // a contact form has no Check email (spec 9), with the site forms switch on
+  // each root's own states, whatever the switch (fork PR 3, P5); with the
+  // site forms switch on, a contact form has no Check email (spec 9)
   const site = useStore($organizeosSite);
   const data = useStore($selectedInstanceDataProp);
+  const component = useStore($instances).get(instanceId)?.component;
   useStore($props);
+  const own: readonly string[] =
+    component === joinFormComponent ? joinFormStates : signupFormStates;
   const shown =
     site?.siteFormsEnabled === true
-      ? formStatesFor(formKindOf(instanceId, data))
-      : undefined;
+      ? own.filter((state) =>
+          formStatesFor(formKindOf(instanceId, data)).includes(state)
+        )
+      : own;
   const variableId =
     prop?.type === "expression" ? getStateVariableId(prop.value) : undefined;
   const readOnly = variableId === undefined;
@@ -468,7 +487,7 @@ const SignupStateControl = ({
         }}
       >
         {states
-          .filter((state) => shown === undefined || shown.includes(state.value))
+          .filter((state) => shown.includes(state.value))
           .map((state) => (
             <Tooltip key={state.value} content={state.label}>
               <ToggleGroupButton value={state.value} aria-label={state.label}>
@@ -553,7 +572,11 @@ const SignupFieldsControl = ({
   const rootSelector =
     selected?.[0] === rootId ? selected : ([rootId] as InstanceSelector);
 
-  const resolution = resolveSignupForm(computedProps?.get("record"), data);
+  const resolution = resolveFormRoot(
+    instances.get(rootId)?.component,
+    computedProps?.get("record"),
+    data
+  );
   const computedName = getComputedFieldName(
     rootId,
     selected,
@@ -561,10 +584,34 @@ const SignupFieldsControl = ({
     propValues
   );
   const rootFields = listRootFields(rootId, instances, props, computedName);
-  const rows =
+  const fieldRows =
     resolution.fields === undefined
       ? []
       : getFieldRows(resolution.fields, rootFields.byName);
+  // An unmarked Join Form's list (fork PR 3, P7): Email, Password, the form's
+  // fields, Terms; Password and Terms locked while there, and checking one
+  // that is missing puts it back.
+  const rows: Array<
+    | { kind: "field"; row: (typeof fieldRows)[number] }
+    | { kind: "part"; part: "password" | "terms"; label: string; on: boolean }
+  > = fieldRows.map((row) => ({ kind: "field", row }));
+  if (resolution.join && resolution.fields !== undefined) {
+    const email = rows.findIndex(
+      (entry) => entry.kind === "field" && entry.row.name === "email"
+    );
+    rows.splice(email + 1, 0, {
+      kind: "part",
+      part: "password",
+      label: "Password",
+      on: rootFields.hasPassword,
+    });
+    rows.push({
+      kind: "part",
+      part: "terms",
+      label: "Terms",
+      on: rootFields.hasTerms,
+    });
+  }
   // a block marked as a site form draws its own list (fork doc section 9)
   const site = useStore($organizeosSite);
   const siteForms = site?.siteFormsEnabled === true;
@@ -579,6 +626,7 @@ const SignupFieldsControl = ({
     rootFields,
     failedLoads: failedLoads.length > 0,
     siteForm: marked,
+    lockedFields: marked ? lockedFieldsOf(formKindOf(rootId, data)) : [],
     notSaved:
       siteForms && typeof record === "string" && unsaved.has(record.trim()),
     differsElsewhere: marked && fieldsDifferElsewhere(rootId),
@@ -639,7 +687,30 @@ const SignupFieldsControl = ({
     <Flex direction="column" gap="1">
       <VerticalLayout label={<BaseLabel>Fields</BaseLabel>}>
         <Flex direction="column" css={{ gap: theme.spacing[3], minWidth: 0 }}>
-          {rows.map((row) => {
+          {rows.map((entry) => {
+            if (entry.kind === "part") {
+              return (
+                <CheckboxAndLabel
+                  key={`part:${entry.part}`}
+                  css={{ minWidth: 0 }}
+                >
+                  <Checkbox
+                    id={`${id}:part:${entry.part}`}
+                    checked={entry.on}
+                    disabled={entry.on}
+                    onCheckedChange={(checked) => {
+                      if (checked === true) {
+                        void restoreJoinPart(rootId, entry.part);
+                      }
+                    }}
+                  />
+                  <TruncatedLabel htmlFor={`${id}:part:${entry.part}`}>
+                    {entry.label}
+                  </TruncatedLabel>
+                </CheckboxAndLabel>
+              );
+            }
+            const { row } = entry;
             const field = resolution.fields?.find(
               (item) => item.name === row.name
             );

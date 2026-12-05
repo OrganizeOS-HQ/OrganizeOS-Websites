@@ -8,7 +8,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
-import { AGENT_REFUSAL_REASONS } from "./organizeos-agent-rules.server";
+import {
+  AGENT_BUSY_WINDOW_MS,
+  AGENT_REFUSAL_REASONS,
+} from "./organizeos-agent-rules.server";
 import { AGENT_DETAIL_PATTERN } from "./organizeos-agent-contract.server";
 
 // Every call of the payload filter, with what it was given and answered, so a
@@ -805,6 +808,9 @@ describe("snapshots", () => {
   test("a backup restore that brings the version back takes a new one", async () => {
     const { db, write } = setup();
     await write("website_set_text", setText("One"));
+    // the restore comes after the busy window, so the agent's own save is
+    // no longer recent
+    db.advance(AGENT_BUSY_WINDOW_MS);
     // restore_development_build: the published build's version and
     // transaction id, updatedAt left alone (so not busy)
     row(db).version = 8;
@@ -1390,6 +1396,9 @@ describe("restore", () => {
   test("a restore after a published-backup restore answers draft_changed", async () => {
     const { db, write } = setup();
     await edit(write);
+    // the restore comes after the busy window, so the agent's own save is
+    // no longer recent
+    db.advance(AGENT_BUSY_WINDOW_MS);
     // the version goes back to an older number with the backup's transaction id
     row(db).version = 8;
     row(db).lastTransactionId = "backup-tx";

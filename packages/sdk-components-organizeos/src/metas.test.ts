@@ -256,12 +256,92 @@ test("states and prop controls", () => {
   });
 });
 
+// The Join Form (builder forms plan 2026-11-15, Task 2): the Signup Form's
+// rows, its own states, and two parts that are not Fields.
+test("the Join Form, its Password Field and its Terms line", () => {
+  expect(metas.JoinForm.label).toBe("Join Form");
+  expect(metas.PasswordField.label).toBe("Password Field");
+  expect(metas.TermsLine.label).toBe("Terms");
+  expect(metas.JoinForm.contentModel).toEqual({
+    category: "instance",
+    children: ["instance"],
+    descendants: [
+      namespaced("Field"),
+      namespaced("PasswordField"),
+      namespaced("TermsLine"),
+      namespaced("SubmitButton"),
+    ],
+  });
+  expect(metas.JoinForm.presetStyle).toEqual(metas.SignupForm.presetStyle);
+  expect(metas.PasswordField.contentModel).toEqual({
+    category: "none",
+    children: ["instance"],
+    descendants: [
+      namespaced("FieldLabel"),
+      namespaced("FieldInput"),
+      namespaced("FieldMessage"),
+    ],
+  });
+  expect(metas.TermsLine.contentModel).toEqual({
+    category: "none",
+    children: [],
+  });
+  expect(metas.PasswordField.props).toBeUndefined();
+  expect(metas.TermsLine.props).toBeUndefined();
+  expect(metas.PasswordField.initialProps).toEqual(["id", "class"]);
+  expect(metas.TermsLine.initialProps).toEqual(["id", "class"]);
+  // the rows read Form, State, Fields and After submit, as the Signup Form's
+  expect(metas.JoinForm.initialProps).toEqual(metas.SignupForm.initialProps);
+  // siteForm is declared, never an initial prop: no row draws it
+  expect(metas.JoinForm.initialProps).not.toContain("siteForm");
+  expect(metas.JoinForm.props?.siteForm).toMatchObject({
+    type: "string",
+    required: false,
+  });
+  expect(
+    Object.fromEntries(
+      Object.entries(metas.JoinForm.props ?? {}).map(([name, prop]) => [
+        name,
+        prop.control,
+      ])
+    )
+  ).toEqual({
+    record: "text",
+    data: "json",
+    state: "select",
+    action: "radio",
+    actionPage: "url",
+    siteForm: "text",
+  });
+  expect(metas.JoinForm.props?.state).toMatchObject({
+    defaultValue: "initial",
+    options: [
+      "initial",
+      "submitting",
+      "confirm-email",
+      "invite-only",
+      "error",
+      "unavailable",
+    ],
+    description: "Shown on the canvas",
+  });
+  expect(metas.JoinForm.props?.action).toMatchObject({
+    defaultValue: "state",
+    options: ["state", "page"],
+  });
+  expect(metas.JoinForm.props?.record?.description).toBeUndefined();
+  const description = metas.JoinForm.description ?? "";
+  expect(description.split(" ").length).toBeLessThanOrEqual(8);
+  expect(description).not.toMatch(/[.!?](\s|$)/);
+});
+
 test("templates", () => {
   expect(Object.keys(templates)).toEqual([
     "SignupForm",
     "SignupFormInline",
     "SignupFormCard",
     "ContactFormCard",
+    "JoinForm",
     "EventList",
     "EventCard",
     "RsvpForm",
@@ -287,6 +367,10 @@ test("templates", () => {
   expect(templates.ContactFormCard.description).toBe(
     "Name, email and message, in a card"
   );
+  // Member signup (builder forms spec 10): the Join Form's one template
+  expect(templates.JoinForm.label).toBe(metas.JoinForm.label);
+  expect(templates.JoinForm.label).toBe("Join Form");
+  expect(templates.JoinForm.description).toBe("Member signups, in a card");
   expect(templates.DonationForm.label).toBe("Donation Form");
   expect(templates.DonationForm.description).toBe("Takes a gift on the page");
   expect(templates.GoalProgress.label).toBe("Goal Progress");

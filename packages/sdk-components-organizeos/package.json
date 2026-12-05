@@ -57,6 +57,11 @@
       "types": "./lib/types/signup/forms-data.d.ts",
       "import": "./lib/signup/forms-data.js"
     },
+    "./join-forms-data": {
+      "webstudio": "./src/join/forms-data.ts",
+      "types": "./lib/types/join/forms-data.d.ts",
+      "import": "./lib/join/forms-data.js"
+    },
     "./products-data": {
       "webstudio": "./src/shop/products-data.ts",
       "types": "./lib/types/shop/products-data.d.ts",
@@ -71,6 +76,11 @@
       "webstudio": "./src/signup/field.template.tsx",
       "types": "./lib/types/signup/field.template.d.ts",
       "import": "./lib/signup/field.template.js"
+    },
+    "./join-parts-template": {
+      "webstudio": "./src/join/join-parts.template.tsx",
+      "types": "./lib/types/join/join-parts.template.d.ts",
+      "import": "./lib/join/join-parts.template.js"
     },
     "./org-script": {
       "webstudio": "./src/org-script.ts",

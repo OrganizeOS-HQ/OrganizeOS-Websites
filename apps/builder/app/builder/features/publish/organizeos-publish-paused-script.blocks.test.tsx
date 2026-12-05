@@ -73,6 +73,20 @@ vi.mock("~/shared/builder-api", () => ({
   builderApi: { toast: { error: toastError } },
 }));
 
+// The site forms switch is on in the fixture (fork PR 3, P11), so the forms
+// cards and Member signup insert as the Forms group inserts them: each first
+// creates its site form through the forms door, answered here.
+vi.mock("../organizeos-panel/forms-api", () => ({
+  getFormsAccess: vi.fn(async () => ({
+    ok: true,
+    value: { orgName: "Riverside", canEditPrivate: true, smsAvailable: false },
+  })),
+  createSiteForm: vi.fn(async () => ({
+    ok: true,
+    value: { id: "51000000-0000-4000-8000-000000000001", fields: [] },
+  })),
+}));
+
 enableMapSet();
 registerContainers();
 
@@ -98,11 +112,17 @@ const provisioned = await buildOrgResourcePresets({
 });
 
 // Every block the Components panel's OrganizeOS section lists, in its
-// sections and under "More"
-const panelBlocks = groupOrganizeosBlocks(
-  $registeredTemplates.get(),
-  $registeredComponentMetas.get()
-).flatMap((section) => section.blocks.map((block) => block.name));
+// sections and under "More", with the site forms switch on (the forms cards
+// and Member signup), and the stacked Signup Form the switch hides, which
+// projects still hold
+const panelBlocks = [
+  ...groupOrganizeosBlocks(
+    $registeredTemplates.get(),
+    $registeredComponentMetas.get(),
+    { siteForms: true }
+  ).flatMap((section) => section.blocks.map((block) => block.name)),
+  `${organizeosNamespace}:SignupForm`,
+];
 
 const setProject = () => {
   const data = renderData(<Body ws:id={bodyId}></Body>);
@@ -131,6 +151,8 @@ const setProject = () => {
     shopBlocksEnabled: true,
     // and the Giving blocks, as it offers them with ORGANIZEOS_GIVING_BLOCKS on
     givingBlocksEnabled: true,
+    // and the forms cards and Member signup, with ORGANIZEOS_SITE_FORMS on
+    siteFormsEnabled: true,
   });
 };
 
@@ -227,9 +249,15 @@ describe("every OrganizeOS block, as insertOrganizeosBlock inserts it", () => {
     // added later
     expect(panelBlocks).toEqual(
       expect.arrayContaining(
-        ["SignupForm", "EventList", "EventCard", "RsvpForm"].map(
-          (name) => `${organizeosNamespace}:${name}`
-        )
+        [
+          "SignupForm",
+          "SignupFormCard",
+          "ContactFormCard",
+          "JoinForm",
+          "EventList",
+          "EventCard",
+          "RsvpForm",
+        ].map((name) => `${organizeosNamespace}:${name}`)
       )
     );
     await insertEveryBlock();

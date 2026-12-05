@@ -37,12 +37,23 @@ import {
 
 const NAMESPACE = "@organizeos/site-components";
 
-/** The roots a site form can sit on; fork PR 3 adds the Join Form. */
+/** The roots a site form can sit on: the Signup Form and the Join Form. */
 export const formRootComponents: ReadonlySet<string> = new Set([
   `${NAMESPACE}:SignupForm`,
+  `${NAMESPACE}:JoinForm`,
+]);
+
+/** A root's name when it has no label of its own: its component's. */
+const COMPONENT_NAMES: ReadonlyMap<string, string> = new Map([
+  [`${NAMESPACE}:JoinForm`, "Join Form"],
 ]);
 
 const FIELD_COMPONENT = `${NAMESPACE}:Field`;
+const JOIN_FORM_COMPONENT = `${NAMESPACE}:JoinForm`;
+const JOIN_RESERVED_KEYS: ReadonlySet<string> = new Set([
+  "password",
+  "website",
+]);
 const RSVP_FORM_COMPONENT = `${NAMESPACE}:RsvpForm`;
 
 /** The builder-only root prop that marks a site form's block. */
@@ -69,7 +80,7 @@ export type RequestedField = { key: string; required: boolean };
 
 export type CollectedRoot = {
   rootId: string;
-  /** Its navigator name: its label, else "Signup Form". */
+  /** Its navigator name: its label, else its component's ("Join Form"). */
   name: string;
   /** The name of the page whose body holds it. */
   page: string;
@@ -98,7 +109,7 @@ const childIds = (instance: Instance | undefined) =>
 const nameOf = (instance: Instance) =>
   typeof instance.label === "string" && instance.label.trim() !== ""
     ? instance.label
-    : "Signup Form";
+    : (COMPONENT_NAMES.get(instance.component) ?? "Signup Form");
 
 /**
  * The published page holding each instance, the first page's when several
@@ -149,6 +160,12 @@ const fieldsOf = (
   instances: Instances,
   propsOf: Map<string, Map<string, Prop>>
 ): RootFields => {
+  // a Join Form's password and honeypot are never form fields: a Field keyed
+  // with either is not sent (its Password Field is not a Field at all)
+  const reserved =
+    instances.get(rootId)?.component === JOIN_FORM_COMPONENT
+      ? JOIN_RESERVED_KEYS
+      : undefined;
   const fields: RequestedField[] = [];
   const index = new Map<string, RequestedField>();
   const visited = new Set<string>([rootId]);
@@ -179,7 +196,12 @@ const fieldsOf = (
       const requiredProp = props?.get("required");
       const required =
         requiredProp?.type === "boolean" && requiredProp.value === true;
-      if (key !== undefined && key !== "" && key.length <= MAX_KEY_LENGTH) {
+      if (
+        key !== undefined &&
+        key !== "" &&
+        key.length <= MAX_KEY_LENGTH &&
+        reserved?.has(key) !== true
+      ) {
         const known = index.get(key);
         if (known === undefined) {
           const field = { key, required };

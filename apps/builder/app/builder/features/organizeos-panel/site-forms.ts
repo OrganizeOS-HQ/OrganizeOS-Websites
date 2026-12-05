@@ -1,5 +1,6 @@
 import type { Instance } from "@webstudio-is/sdk";
 import { parseFormsData } from "@organizeos/site-components/forms-data";
+import { joinFormStates } from "@organizeos/site-components/join-forms-data";
 import { $organizeosSite } from "~/shared/nano-states";
 import { $selectedPage } from "~/shared/nano-states/pages";
 import { $instances, $project, $props } from "~/shared/sync/data-stores";
@@ -19,6 +20,7 @@ import { reloadFormsResource } from "./insert-organizeos-block";
 import {
   getState,
   insertFieldsMutable,
+  isJoinReservedKey,
   listRootFields,
   runStaged,
   type FormField,
@@ -52,17 +54,32 @@ const rootProp = (rootId: Instance["id"], name: string) =>
     (prop) => prop.instanceId === rootId && prop.name === name
   );
 
+const JOIN_FORM = "@organizeos/site-components:JoinForm";
+
+/** A Join Form's keys never hold the password or the honeypot (P8). */
+const keepsKey = (rootId: Instance["id"]) =>
+  $instances.get().get(rootId)?.component === JOIN_FORM
+    ? (key: string) => isJoinReservedKey(key) === false
+    : () => true;
+
 /**
- * A block's kind (P4): its site form mark, else the kind of the form its
- * record names in its Forms data (a CRM contact form is `contact-form`), else
- * `contact-signup`.
+ * A block's kind (PR 2 P4, PR 3 P4): a Join Form is always `membership`,
+ * whatever its mark or record. Any other root takes its site form mark, else
+ * the kind of the form its record names in its Forms data (a CRM contact
+ * form is `contact-form`), else `contact-signup`; never `membership`, which
+ * belongs to the Join Form.
  */
 export const formKindOf = (
   rootId: Instance["id"],
   formsData: unknown
 ): FormsKind => {
+  if ($instances.get().get(rootId)?.component === JOIN_FORM) {
+    return "membership";
+  }
+  const isKind = (value: string | undefined) =>
+    value !== undefined && KINDS.has(value) && value !== "membership";
   const mark = rootProp(rootId, SITE_FORM_PROP);
-  if (mark?.type === "string" && KINDS.has(mark.value)) {
+  if (mark?.type === "string" && isKind(mark.value)) {
     return mark.value as FormsKind;
   }
   const record = rootProp(rootId, "record");
@@ -70,7 +87,7 @@ export const formKindOf = (
     const kind = parseFormsData(formsData)?.find(
       (form) => form.id === record.value.trim()
     )?.kind;
-    if (kind !== undefined && KINDS.has(kind)) {
+    if (isKind(kind)) {
       return kind as FormsKind;
     }
   }
@@ -82,12 +99,15 @@ type RecordOption = { value: string; label: string; description?: string };
 /**
  * The Form row's options with the switch on: the no-form choice first, then
  * the block's kind's site forms, then its other forms and any option the data
- * does not know (an Unavailable form) in their order, then New form.
+ * does not know (an Unavailable form) in their order, then New form. The
+ * selected option is never dropped, even a form of another kind (a Join
+ * Form's record naming a newsletter form, listed as Unavailable form).
  */
 export const siteFormRecordOptions = <Option extends RecordOption>(
   options: readonly Option[],
   formsData: unknown,
-  kind: FormsKind
+  kind: FormsKind,
+  selected?: RecordOption
 ): Array<Option | typeof NEW_SITE_FORM> => {
   const known = new Map(
     (parseFormsData(formsData) ?? []).map((form) => [form.id, form])
@@ -100,7 +120,7 @@ export const siteFormRecordOptions = <Option extends RecordOption>(
       continue;
     }
     const form = known.get(option.value);
-    if (form === undefined) {
+    if (form === undefined || (form.kind !== kind && option === selected)) {
       rest.push(option);
     } else if (form.kind === kind) {
       (form.site ? site : rest).push(option);
@@ -125,9 +145,14 @@ const toFormField = (field: DoorFormField): FormField => ({
  */
 export const matchFieldsToSiteForm = async (
   rootId: Instance["id"],
-  form: { id: string; fields: readonly DoorFormField[] },
+  site: { id: string; fields: readonly DoorFormField[] },
   kind: FormsKind
 ) => {
+  const keeps = keepsKey(rootId);
+  const form = {
+    id: site.id,
+    fields: site.fields.filter((field) => keeps(field.name)),
+  };
   const written = await runStaged("Cannot change the form.", (accumulator) => {
     accumulator.execute({
       id: "instances.updateProps",
@@ -214,9 +239,11 @@ const rootFieldsOf = (rootId: Instance["id"]) => {
   const instances = $instances.get();
   const props = $props.get();
   const { byName, order } = listRootFields(rootId, instances, props);
-  // a blank Field is no key (F3 refuses one)
+  const keeps = keepsKey(rootId);
+  // a blank Field is no key (F3 refuses one), and a Join Form sends no
+  // password
   return order
-    .filter((key) => key !== "")
+    .filter((key) => key !== "" && keeps(key))
     .map((key) => ({
       key,
       required: (byName.get(key) ?? []).some((fieldId) =>
@@ -283,11 +310,19 @@ const signupFormStates = [
   "unavailable",
 ] as const;
 
-/** The State row's states: a contact form has no Check email (spec 9). */
+/** The Signup Form's states, in its order, whatever the switch. */
+export { signupFormStates, joinFormStates };
+
+/**
+ * The State row's states: a contact form has no Check email (spec 9), and a
+ * membership form is the Join Form's, which has its own (PR 3 P5).
+ */
 export const formStatesFor = (kind: FormsKind): readonly string[] =>
-  kind === "contact-form"
-    ? signupFormStates.filter((state) => state !== "confirm-email")
-    : signupFormStates;
+  kind === "membership"
+    ? joinFormStates
+    : kind === "contact-form"
+      ? signupFormStates.filter((state) => state !== "confirm-email")
+      : signupFormStates;
 
 /** A site form's field limit (the CRM editor's, `SITE_FORM_MAX_FIELDS`). */
 export const SITE_FORM_FIELD_LIMIT = 20;
@@ -328,6 +363,23 @@ const lockedKeysOf = (kind: FormsKind): ReadonlySet<string> =>
         ? ["email", "name"]
         : ["email"]
   );
+
+// The kind's locked keys' labels, static: F1 may not have loaded
+const LOCKED_LABELS: ReadonlyMap<string, string> = new Map([
+  ["email", "Email"],
+  ["message", "Message"],
+  ["name", "Full name"],
+]);
+
+/**
+ * A marked root's kind's locked keys besides Email, with their labels, for
+ * the warning line (fork PR 3, P8): Message on Contact us, Full name on
+ * Member signup.
+ */
+export const lockedFieldsOf = (kind: FormsKind) =>
+  [...lockedKeysOf(kind)]
+    .filter((key) => key !== "email")
+    .map((key) => ({ name: key, label: LOCKED_LABELS.get(key) ?? key }));
 
 /**
  * The Fields list of a site form (spec 9): one row per key under the root,

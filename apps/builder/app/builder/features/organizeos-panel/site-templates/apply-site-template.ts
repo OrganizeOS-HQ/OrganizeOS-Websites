@@ -475,6 +475,8 @@ export const siteFormPlacementKey = (
   rootId: string
 ) => `${page.path}#${rootId}`;
 
+const JOIN_FORM = "@organizeos/site-components:JoinForm";
+
 /**
  * The site forms a template's Signup Form placements need (P10, P11): one
  * per placement, a newsletter form of the fields it collects, titled
@@ -489,7 +491,12 @@ export const siteFormPlacementsOf = async (
   Promise.all(
     pages.flatMap((page) =>
       page.placements
-        .filter(({ key }) => formRootComponents.has(key))
+        // a Join Form's form is a membership form, which a placement never
+        // creates (fork PR 3, P12): no template places one
+        .filter(
+          ({ key }: { key: string }) =>
+            formRootComponents.has(key) && key !== JOIN_FORM
+        )
         .map(async ({ key, rootId }) => {
           const placementKey = siteFormPlacementKey(page, rootId);
           return {

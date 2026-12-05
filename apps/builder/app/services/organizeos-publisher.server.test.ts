@@ -63,7 +63,13 @@ const pagesOf = (rootInstanceId: string) =>
   });
 
 /** A build's form columns: a body holding one Signup Form with an Email Field. */
-const formBuild = ({ marked }: { marked: boolean }) => ({
+const formBuild = ({
+  marked,
+  component = "@organizeos/site-components:SignupForm",
+}: {
+  marked: boolean;
+  component?: string;
+}) => ({
   instances: JSON.stringify([
     {
       type: "instance",
@@ -74,7 +80,7 @@ const formBuild = ({ marked }: { marked: boolean }) => ({
     {
       type: "instance",
       id: "root",
-      component: "@organizeos/site-components:SignupForm",
+      component,
       children: [{ type: "id", value: "email" }],
     },
     {
@@ -607,6 +613,21 @@ describe("createOrganizeosPublisher: a build with site forms", () => {
         buildId: "build-1",
       },
     ]);
+  });
+
+  test("an untargeted publish of a build with a marked Join Form refuses", async () => {
+    const { result, fetcher } = await publishWith(
+      {
+        projectId: "proj-1",
+        ...formBuild({
+          marked: true,
+          component: "@organizeos/site-components:JoinForm",
+        }),
+      },
+      { buildId: "build-1" }
+    );
+    expect(result).toEqual({ success: false, error: RELOAD });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   test("a build whose roots are all unmarked dispatches as before", async () => {

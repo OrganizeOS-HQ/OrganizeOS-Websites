@@ -4,6 +4,9 @@
 export { SignupForm } from "./signup/signup-form";
 export { Field, FieldLabel, FieldInput, FieldMessage } from "./signup/field";
 export { SubmitButton } from "./signup/submit-button";
+export { JoinForm } from "./join/join-form";
+export { PasswordField } from "./join/password-field";
+export { TermsLine } from "./join/terms-line";
 export { RsvpForm } from "./rsvp/rsvp-form";
 export { Guests } from "./rsvp/guests";
 export { ShiftOptions } from "./rsvp/shift-options";

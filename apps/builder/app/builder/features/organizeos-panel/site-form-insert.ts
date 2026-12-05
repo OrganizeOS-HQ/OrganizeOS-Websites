@@ -47,6 +47,8 @@ export const siteFormInserts: ReadonlyMap<
     `${namespace}:ContactFormCard`,
     { kind: "contact-form", name: "Contact us" },
   ],
+  // the Join Form's one template (fork PR 3, P2)
+  [`${namespace}:JoinForm`, { kind: "membership", name: "Member signup" }],
 ]);
 
 /** The toast of an insert or a template whose form could not be created. */
@@ -117,19 +119,41 @@ export const siteFormFieldsOf = (
   return fields;
 };
 
-const DEFAULT_INTRO = "News and actions from us.";
+/**
+ * Each card's default intro and its line with the org's name (spec 5.2;
+ * fork PR 3, P3): the updates card and Member signup name the org, Contact
+ * us does not.
+ */
+const DEFAULT_INTROS: ReadonlyMap<
+  FormsKind,
+  { line: string; named: (name: string) => string }
+> = new Map([
+  [
+    "contact-signup",
+    {
+      line: "News and actions from us.",
+      named: (name: string) => `News and actions from ${name}.`,
+    },
+  ],
+  [
+    "membership",
+    { line: "Join us.", named: (name: string) => `Join ${name}.` },
+  ],
+]);
 
 /**
- * The updates card's intro with the org's name (spec 5.2), as plain text: its
- * default line, "News and actions from us.", stays when the name is unknown
- * or blank (P12). Any other intro is left as it is.
+ * A card's intro with the org's name (spec 5.2), as plain text: its kind's
+ * default line ("News and actions from us.", "Join us.") stays when the name
+ * is unknown or blank (P12). Any other intro is left as it is.
  */
 export const fillOrgName = (
   fragment: WebstudioFragment,
-  orgName: string | undefined
+  orgName: string | undefined,
+  kind: FormsKind
 ): WebstudioFragment => {
   const name = orgName?.trim() ?? "";
-  if (name === "") {
+  const intro = DEFAULT_INTROS.get(kind);
+  if (name === "" || intro === undefined) {
     return fragment;
   }
   return {
@@ -139,8 +163,8 @@ export const fillOrgName = (
         ? {
             ...instance,
             children: instance.children.map((child) =>
-              child.type === "text" && child.value === DEFAULT_INTRO
-                ? { ...child, value: `News and actions from ${name}.` }
+              child.type === "text" && child.value === intro.line
+                ? { ...child, value: intro.named(name) }
                 : child
             ),
           }

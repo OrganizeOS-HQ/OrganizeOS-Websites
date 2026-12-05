@@ -2106,6 +2106,32 @@ describe("a template's Signup Form as a site form", () => {
     expect(elsewhere[0].clientId).not.toBe(placements[0].clientId);
   });
 
+  test("a Join Form placement makes no site form (fork PR 3, P12)", async () => {
+    const pages = renderForms().map((page, index) =>
+      index === 0
+        ? {
+            ...page,
+            placements: [
+              ...page.placements,
+              {
+                ...page.placements[0],
+                // no block key names it today; the skip holds if one does
+                key: "@organizeos/site-components:JoinForm" as (typeof page.placements)[number]["key"],
+              },
+            ],
+          }
+        : page
+    );
+    const placements = await siteFormPlacementsOf(
+      pages,
+      projectId,
+      "forms-fixture"
+    );
+    expect(placements.map((placement) => placement.title)).toEqual([
+      "Home: Signup Form",
+    ]);
+  });
+
   test("with its form, a placement's root is marked and its Fields defined, in its template's look", async () => {
     const data = await createProvisionedProject(provisioning);
     const pages = renderForms();
