@@ -75,15 +75,6 @@ describe("groupOrganizeosBlocks", () => {
               component: `${namespace}:Marquee`,
             }),
           },
-          {
-            name: `${namespace}:ConvergenceField`,
-            label: "Convergence Field",
-            description: organizeosTemplates.ConvergenceField.description,
-            icon: organizeosTemplates.ConvergenceField.icon,
-            firstInstance: expect.objectContaining({
-              component: `${namespace}:ConvergenceField`,
-            }),
-          },
         ],
       },
       {
@@ -215,7 +206,7 @@ describe("groupOrganizeosBlocks", () => {
     );
   });
 
-  test("Marquee, Convergence Field and Rich Text have their own icons, not one of an upstream component", () => {
+  test("Marquee and Rich Text have their own icons, not one of an upstream component", () => {
     const upstreamIcons = new Set(
       [
         ...Object.values(defaultMetas),
@@ -225,15 +216,11 @@ describe("groupOrganizeosBlocks", () => {
     );
     for (const template of [
       organizeosTemplates.Marquee,
-      organizeosTemplates.ConvergenceField,
       organizeosTemplates.RichText,
     ]) {
       expect(template.icon).toEqual(expect.any(String));
       expect(upstreamIcons.has(template.icon)).toBe(false);
     }
-    expect(organizeosTemplates.ConvergenceField.icon).not.toBe(
-      organizeosTemplates.Marquee.icon
-    );
     // not Markdown Embed's, the upstream block it is styled like
     expect(organizeosTemplates.RichText.icon).not.toBe(
       defaultMetas.MarkdownEmbed.icon
@@ -255,14 +242,7 @@ describe("groupOrganizeosBlocks", () => {
         section.blocks.map((block) => block.name),
       ])
     ).toEqual([
-      [
-        "Sections",
-        [
-          `${namespace}:RotatingTabs`,
-          `${namespace}:Marquee`,
-          `${namespace}:ConvergenceField`,
-        ],
-      ],
+      ["Sections", [`${namespace}:RotatingTabs`, `${namespace}:Marquee`]],
       ["Content", [`${namespace}:RichText`]],
       [
         "Events",
@@ -291,14 +271,7 @@ describe("groupOrganizeosBlocks", () => {
         section.blocks.map((block) => block.name),
       ])
     ).toEqual([
-      [
-        "Sections",
-        [
-          `${namespace}:RotatingTabs`,
-          `${namespace}:Marquee`,
-          `${namespace}:ConvergenceField`,
-        ],
-      ],
+      ["Sections", [`${namespace}:RotatingTabs`, `${namespace}:Marquee`]],
       ["Content", [`${namespace}:RichText`]],
       ["Events", [`${namespace}:EventList`, `${namespace}:EventCard`]],
       ["Signups", [`${namespace}:SignupForm`, `${namespace}:SignupFormInline`]],
@@ -360,7 +333,6 @@ describe("$organizeosComponentGroups", () => {
       [
         "RotatingTabs",
         "Marquee",
-        "ConvergenceField",
         "RichText",
         "EventList",
         "EventCard",
@@ -397,7 +369,6 @@ describe("$organizeosComponentGroups", () => {
       [
         "RotatingTabs",
         "Marquee",
-        "ConvergenceField",
         "RichText",
         "EventList",
         "EventCard",
