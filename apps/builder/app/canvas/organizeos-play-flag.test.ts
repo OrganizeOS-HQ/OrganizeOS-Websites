@@ -23,16 +23,14 @@ import { $selectedPageId } from "~/shared/nano-states/pages";
 import { getSelectionOverrides } from "~/shared/nano-states/selection-reveal";
 import { $instances, $pages } from "~/shared/sync/data-stores";
 
-// The canvas play flag (spec 4.5, 14.9; field spec 10.4): an Animate Children
-// or a Convergence Field plays on the canvas while it, or an instance inside
-// it, is selected. 0.309.0 removed component hooks; the flag is a selection
+// The canvas play flag (spec 4.5, 14.9): an Animate Children plays on the
+// canvas while it, or an instance inside it, is selected. 0.309.0 removed component hooks; the flag is a selection
 // override from the players' meta (selectionReveal, "fixed" on "self"), which
 // upstream's getSelectionOverrides resolves from the selection alone. These
 // cases are the old hook's (packages/sdk-components-organizeos hooks.test.ts).
 
 const namespace = "@organizeos/site-components";
 const animateChildren = `${namespace}:AnimateChildren`;
-const convergenceField = `${namespace}:ConvergenceField`;
 const flag = animationCanPlayOnCanvasProperty;
 
 const metas = new Map<string, WsComponentMeta>(
@@ -82,95 +80,71 @@ const flagged = (instances: Instances, selected: string[] | undefined) => {
   );
 };
 
-describe.each([
-  ["an Animate Children", animateChildren],
-  ["a Convergence Field", convergenceField],
-])("the canvas play flag on %s", (_label, player) => {
-  // body > wrapper > section > card
-  const wrapped = () =>
-    page(
-      ["body", instance("body", "ws:element", "wrapper", "other")],
-      ["wrapper", instance("wrapper", player, "section")]
-    );
+describe.each([["an Animate Children", animateChildren]])(
+  "the canvas play flag on %s",
+  (_label, player) => {
+    // body > wrapper > section > card
+    const wrapped = () =>
+      page(
+        ["body", instance("body", "ws:element", "wrapper", "other")],
+        ["wrapper", instance("wrapper", player, "section")]
+      );
 
-  test("selecting it flags it", () => {
-    expect(flagged(wrapped(), ["wrapper", "body"])).toEqual([
-      key("wrapper", "body"),
-    ]);
-  });
+    test("selecting it flags it", () => {
+      expect(flagged(wrapped(), ["wrapper", "body"])).toEqual([
+        key("wrapper", "body"),
+      ]);
+    });
 
-  test("selecting an instance inside it flags it", () => {
-    expect(flagged(wrapped(), ["card", "section", "wrapper", "body"])).toEqual([
-      key("wrapper", "body"),
-    ]);
-  });
+    test("selecting an instance inside it flags it", () => {
+      expect(
+        flagged(wrapped(), ["card", "section", "wrapper", "body"])
+      ).toEqual([key("wrapper", "body")]);
+    });
 
-  test("selecting an instance outside it, or nothing, flags nothing", () => {
-    expect(flagged(wrapped(), ["other", "body"])).toEqual([]);
-    expect(flagged(wrapped(), ["body"])).toEqual([]);
-    expect(flagged(wrapped(), undefined)).toEqual([]);
-  });
+    test("selecting an instance outside it, or nothing, flags nothing", () => {
+      expect(flagged(wrapped(), ["other", "body"])).toEqual([]);
+      expect(flagged(wrapped(), ["body"])).toEqual([]);
+      expect(flagged(wrapped(), undefined)).toEqual([]);
+    });
 
-  test("moving between two flags only the new one", () => {
-    const instances = page(
-      ["body", instance("body", "ws:element", "a", "b")],
-      ["a", instance("a", player)],
-      ["b", instance("b", player)]
-    );
-    expect(flagged(instances, ["a", "body"])).toEqual([key("a", "body")]);
-    expect(flagged(instances, ["b", "body"])).toEqual([key("b", "body")]);
-  });
+    test("moving between two flags only the new one", () => {
+      const instances = page(
+        ["body", instance("body", "ws:element", "a", "b")],
+        ["a", instance("a", player)],
+        ["b", instance("b", player)]
+      );
+      expect(flagged(instances, ["a", "body"])).toEqual([key("a", "body")]);
+      expect(flagged(instances, ["b", "body"])).toEqual([key("b", "body")]);
+    });
 
-  // The old hook cleared the instance it flagged last, so undo and redo never
-  // left a player playing. The override holds no state: a selector the
-  // instances no longer hold flags nothing.
-  test("a stale selection flags nothing: the player deleted, or the child moved out", () => {
-    const deleted = wrapped();
-    deleted.delete("wrapper");
-    deleted.set("body", instance("body", "ws:element", "section", "other"));
-    expect(flagged(deleted, ["wrapper", "body"])).toEqual([]);
-    expect(flagged(deleted, ["card", "section", "wrapper", "body"])).toEqual(
-      []
-    );
-    const moved = wrapped();
-    moved.set("wrapper", instance("wrapper", player));
-    moved.set("body", instance("body", "ws:element", "wrapper", "section"));
-    expect(flagged(moved, ["card", "section", "wrapper", "body"])).toEqual([]);
-    // the control: the same selector flags it while the tree holds it
-    expect(flagged(wrapped(), ["card", "section", "wrapper", "body"])).toEqual([
-      key("wrapper", "body"),
-    ]);
-  });
-});
-
-// The old hook flagged only the nearest player; the meta's rule flags every
-// player on the selected path (the controller's ruling, canvas OQ2: accept).
-test("the play flag reveals a nested player", () => {
-  const fieldInWrapper = page(
-    ["body", instance("body", "ws:element", "wrapper", "other")],
-    ["wrapper", instance("wrapper", animateChildren, "field")],
-    ["field", instance("field", convergenceField, "section")]
-  );
-  expect(
-    flagged(fieldInWrapper, ["card", "section", "field", "wrapper", "body"])
-  ).toEqual([key("field", "wrapper", "body"), key("wrapper", "body")]);
-  // selecting the outer player alone flags only it
-  expect(flagged(fieldInWrapper, ["wrapper", "body"])).toEqual([
-    key("wrapper", "body"),
-  ]);
-
-  const wrapperInField = page(
-    ["body", instance("body", "ws:element", "field", "other")],
-    ["field", instance("field", convergenceField, "wrapper")],
-    ["wrapper", instance("wrapper", animateChildren, "section")]
-  );
-  expect(
-    flagged(wrapperInField, ["card", "section", "wrapper", "field", "body"])
-  ).toEqual([key("wrapper", "field", "body"), key("field", "body")]);
-});
+    // The old hook cleared the instance it flagged last, so undo and redo never
+    // left a player playing. The override holds no state: a selector the
+    // instances no longer hold flags nothing.
+    test("a stale selection flags nothing: the player deleted, or the child moved out", () => {
+      const deleted = wrapped();
+      deleted.delete("wrapper");
+      deleted.set("body", instance("body", "ws:element", "section", "other"));
+      expect(flagged(deleted, ["wrapper", "body"])).toEqual([]);
+      expect(flagged(deleted, ["card", "section", "wrapper", "body"])).toEqual(
+        []
+      );
+      const moved = wrapped();
+      moved.set("wrapper", instance("wrapper", player));
+      moved.set("body", instance("body", "ws:element", "wrapper", "section"));
+      expect(flagged(moved, ["card", "section", "wrapper", "body"])).toEqual(
+        []
+      );
+      // the control: the same selector flags it while the tree holds it
+      expect(
+        flagged(wrapped(), ["card", "section", "wrapper", "body"])
+      ).toEqual([key("wrapper", "body")]);
+    });
+  }
+);
 
 test("the flag is upstream's, the one the Navigator and the players read", () => {
-  for (const player of [animateChildren, convergenceField]) {
+  for (const player of [animateChildren]) {
     expect(metas.get(player)?.selectionReveal).toMatchObject({
       prop: "data-ws-animation-can-play-on-canvas",
     });
@@ -199,7 +173,7 @@ describe("as the canvas registers the blocks", () => {
     $instances.set(
       page(
         ["body", instance("body", "ws:element", "field", "other")],
-        ["field", instance("field", convergenceField, "section")]
+        ["field", instance("field", animateChildren, "section")]
       )
     );
     const pages = createDefaultPages({

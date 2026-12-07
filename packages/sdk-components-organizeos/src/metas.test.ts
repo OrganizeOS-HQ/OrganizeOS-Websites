@@ -347,7 +347,6 @@ test("templates", () => {
     "RsvpForm",
     "RotatingTabs",
     "Marquee",
-    "ConvergenceField",
     "RichText",
     "ProductGrid",
     "ProductCard",
@@ -382,7 +381,6 @@ test("templates", () => {
   expect(templates.RsvpForm.label).toBe("RSVP Form");
   expect(templates.RotatingTabs.label).toBe("Rotating Tabs");
   expect(templates.Marquee.label).toBe("Marquee");
-  expect(templates.ConvergenceField.label).toBe("Convergence Field");
   expect(templates.ProductGrid.label).toBe(metas.ProductGrid.label);
   expect(templates.ProductCard.label).toBe(metas.ProductCard.label);
   // every template's label is the label a designer sees in the panel and the
@@ -400,16 +398,14 @@ test("templates", () => {
     new RegExp(`^${metas.SignupForm.label}, `)
   );
   expect(templates.RsvpForm.label).toBe(metas.RsvpForm.label);
-  expect(templates.ConvergenceField.label).toBe(metas.ConvergenceField.label);
   expect(templates.RichText.label).toBe(metas.RichText.label);
 });
 
-// The canvas play flag (spec 4.5, 14.9; field spec 10.4): an Animate Children
-// or a Convergence Field plays on the canvas while it, or an instance inside
-// it, is selected. Upstream's selection overrides set it from the meta, which
+// The canvas play flag (spec 4.5, 14.9): an Animate Children plays on the
+// canvas while it, or an instance inside it, is selected. Upstream's selection overrides set it from the meta, which
 // replaced component hooks in 0.309.0; the builder's
 // canvas/organizeos-play-flag.test.ts covers the selections.
-test.each(["AnimateChildren", "ConvergenceField"] as const)(
+test.each(["AnimateChildren"] as const)(
   "%s plays on the canvas while selected",
   (name) => {
     expect(metas[name].selectionReveal).toEqual({
@@ -427,7 +423,7 @@ test("no other block sets a selection override", () => {
     Object.entries(metas).flatMap(([name, meta]) =>
       meta.selectionReveal === undefined ? [] : [name]
     )
-  ).toEqual(["AnimateChildren", "ConvergenceField"]);
+  ).toEqual(["AnimateChildren"]);
 });
 
 // The builder's panels show options, not explanations: a template's
@@ -487,29 +483,6 @@ test("the blocks' Settings tooltips that were paragraphs are a few words, or non
     state: "Shown on the canvas",
     action: "Registered state, or a page",
     actionPage: undefined,
-  });
-  expect(
-    tooltips(metas.ConvergenceField, [
-      "shape",
-      "density",
-      "focusX",
-      "focusY",
-      "zoneWidth",
-      "zoneHeight",
-      "innerColor",
-      "outerColor",
-      "motion",
-    ])
-  ).toEqual({
-    shape: "Band 3:1, Wide 16:9, Panel 2:1, Square 1:1, Tall 3:4",
-    density: "24–96 field units",
-    focusX: "10–90 %",
-    focusY: "10–90 %",
-    zoneWidth: "10–90 %",
-    zoneHeight: "10–90 %",
-    innerColor: "Near the clear zone",
-    outerColor: "At the edges",
-    motion: "Settle: arms turn into place on scroll",
   });
   expect(tooltips(metas.RotationControl, ["interval", "fade"])).toEqual({
     interval: "3–20 s",
@@ -637,61 +610,6 @@ test("every part the Marquee lists is a component of the package, under the name
     expect(Object.keys(metas), name).toContain(short);
     expect(Object.keys(components), name).toContain(short);
   }
-});
-
-test("the Convergence Field: a section root that takes any children, its preset, props and defaults", () => {
-  const meta = metas.ConvergenceField;
-  expect(meta.label).toBe("Convergence Field");
-  expect(meta.icon).toBeDefined();
-  expect(meta.contentModel).toEqual({
-    category: "instance",
-    children: ["instance"],
-  });
-  // the field's containing block and stacking context (spec 4.1)
-  expect(Object.keys(meta.presetStyle ?? {})).toEqual(["div"]);
-  expect(meta.presetStyle?.div).toEqual(
-    expect.arrayContaining([
-      { property: "position", value: { type: "keyword", value: "relative" } },
-      { property: "isolation", value: { type: "keyword", value: "isolate" } },
-    ])
-  );
-  expect(meta.initialProps).toEqual([
-    "id",
-    "class",
-    "shape",
-    "density",
-    "focusX",
-    "focusY",
-    "zoneWidth",
-    "zoneHeight",
-    "innerColor",
-    "outerColor",
-    "motion",
-  ]);
-  expect(meta.props).toMatchObject({
-    shape: {
-      type: "string",
-      control: "select",
-      options: ["Band", "Wide", "Panel", "Square", "Tall"],
-      defaultValue: "Band",
-    },
-    density: { type: "number", control: "number", defaultValue: 40 },
-    focusX: { type: "number", control: "number", defaultValue: 50 },
-    focusY: { type: "number", control: "number", defaultValue: 50 },
-    zoneWidth: { type: "number", control: "number", defaultValue: 60 },
-    zoneHeight: { type: "number", control: "number", defaultValue: 50 },
-    innerColor: { type: "string", control: "color", defaultValue: "#3FC9E0" },
-    outerColor: { type: "string", control: "color", defaultValue: "#F4EFE6" },
-    motion: {
-      type: "string",
-      control: "radio",
-      options: ["None", "Settle"],
-      defaultValue: "None",
-    },
-  });
-  expect(Object.keys(meta.props ?? {})).toEqual(meta.initialProps?.slice(2));
-  // Density is the spacing in box units, the same on every Shape (amendment 2)
-  expect(meta.props?.density?.description).toMatch(/units/);
 });
 
 test("the Share Code Carrier: hidden, a div that takes any children, with no props of its own", () => {

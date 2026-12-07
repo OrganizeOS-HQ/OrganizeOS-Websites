@@ -15,7 +15,6 @@
     "**/*.jsonc",
     "docs/**",
     "packages/cli/templates/**",
-    "fixtures/**/__generated__/**",
-    "packages/sdk-components-organizeos/src/field/__fixtures__/convergence-field.fixture.json"
+    "fixtures/**/__generated__/**"
   ]
 }
