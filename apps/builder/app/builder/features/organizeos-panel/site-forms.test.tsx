@@ -507,7 +507,7 @@ describe("pointAtNewSiteForm", () => {
     expect(await pointAtNewSiteForm(rootId, "contact-signup")).toBe(false);
     expect($props.get()).toEqual(before);
     expect(toastError).toHaveBeenCalledWith(
-      "Couldn't create the form. Try again."
+      "Couldn't create the form. Try again. (plan)"
     );
   });
 });

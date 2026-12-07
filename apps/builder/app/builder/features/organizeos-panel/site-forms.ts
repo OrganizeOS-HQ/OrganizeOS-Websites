@@ -26,7 +26,7 @@ import {
   type FormField,
 } from "./signup-fields";
 import {
-  SITE_FORM_CREATE_FAILED,
+  siteFormCreateFailed,
   SITE_FORM_TITLE_MAX,
   createSiteFormOnce,
 } from "./site-form-insert";
@@ -283,7 +283,7 @@ export const pointAtNewSiteForm = async (
     clientId: crypto.randomUUID(),
   });
   if (created.ok === false) {
-    builderApi.toast.error(SITE_FORM_CREATE_FAILED);
+    builderApi.toast.error(siteFormCreateFailed(created.error));
     return false;
   }
   return matchFieldsToSiteForm(rootId, created.value, kind);

@@ -43,7 +43,7 @@ import { getInstanceLabel } from "~/builder/shared/instance-label";
 import { insertCompletedFragment } from "./staged-data";
 import { getFormsAccess } from "./forms-api";
 import {
-  SITE_FORM_CREATE_FAILED,
+  siteFormCreateFailed,
   SITE_FORM_TITLE_MAX,
   createSiteFormOnce,
   fillOrgName,
@@ -776,7 +776,7 @@ export const insertOrganizeosBlock = async (
       }),
     ]);
     if (created.ok === false) {
-      builderApi.toast.error(SITE_FORM_CREATE_FAILED);
+      builderApi.toast.error(siteFormCreateFailed(created.error));
       return false;
     }
     fragment = markSiteForm(
