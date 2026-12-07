@@ -979,10 +979,13 @@ describe("bodies", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a refused body logs nothing", async () => {
+  test("a refused body logs its step's code and nothing of the body", async () => {
     await send("POST", `collections/${c}/items`, "{", "application/json");
     await send("POST", "uploads/image", "{}", "application/json");
-    expect(logged).not.toHaveBeenCalled();
+    expect(logged.mock.calls).toEqual([
+      ["[organizeos-cms] bad_body"],
+      ["[organizeos-cms] bad_body"],
+    ]);
   });
 
   test("forwards an upload with its own Content-Type, boundary included, and a 30 s timeout", async () => {
