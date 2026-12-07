@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fetch } from "~/shared/fetch.client";
+import { builderApi } from "~/shared/builder-api";
 
 /**
  * OrganizeOS fork: the Settings panel's client of OrganizeOS's forms door
@@ -182,15 +182,22 @@ const request = async <Value, Answer>(
 ): Promise<FormsResult<Answer>> => {
   let response: Response;
   try {
-    const init: RequestInit = {
-      method: send.method,
-      signal: AbortSignal.timeout(FORMS_REQUEST_TIMEOUT_MS),
-    };
+    const init: RequestInit = { method: send.method };
     if ("json" in send) {
       init.headers = { "Content-Type": "application/json" };
       init.body = JSON.stringify(send.json);
     }
-    response = await fetch(path, init);
+    // through the builder window: a block dropped on the canvas runs this in
+    // the canvas, which cannot make the request itself
+    const answer = await builderApi.siteFormsRequest(
+      path,
+      init,
+      FORMS_REQUEST_TIMEOUT_MS
+    );
+    if (answer == null) {
+      throw new Error("no builder window");
+    }
+    response = answer;
   } catch (error) {
     // codes only: what failed, never a value (the person can read this in the
     // browser's console when a form cannot be created)
@@ -208,7 +215,10 @@ const request = async <Value, Answer>(
     // the timeout can land while the body is read: the answer, an F3 that
     // made its form among them, is lost, not refused
     if (
-      error instanceof DOMException &&
+      // by name: the error can come from the builder window's realm
+      typeof error === "object" &&
+      error !== null &&
+      "name" in error &&
       (error.name === "TimeoutError" || error.name === "AbortError")
     ) {
       return { ok: false, error: "lost" };

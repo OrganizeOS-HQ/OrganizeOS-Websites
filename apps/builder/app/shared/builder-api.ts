@@ -93,6 +93,21 @@ const _builderApi = {
     return new Map([...urlToIds.entries()].map(([url, id]) => [url.href, id]));
   },
   importAssets,
+  /**
+   * OrganizeOS fork: a site forms request, sent from the builder window. A
+   * block dropped on the canvas is inserted by the canvas's own code, which
+   * holds no CSRF token, so its request has to be made here. Only the forms
+   * relay's own paths are sent.
+   */
+  siteFormsRequest: (path: string, init: RequestInit, timeoutMs: number) => {
+    if (path.startsWith("/rest/organizeos-forms/") === false) {
+      throw new Error("Not a site forms path.");
+    }
+    return builderFetch(path, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  },
   showDesignTokenImportDialog,
   showTokenConflictDialog,
   showRootStyleConflictDialog,
