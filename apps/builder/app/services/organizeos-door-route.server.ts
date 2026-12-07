@@ -152,6 +152,22 @@ export type DoorErrorCode =
   | "unavailable";
 
 type LogCode =
+  // a refusal before the forward: the step that refused, so a failure the
+  // person reports can be found in the logs (codes only, never a value)
+  | "method"
+  | "not_page_fetch"
+  | "disabled"
+  | "no_project"
+  | "anonymous"
+  | "not_user"
+  | "no_session"
+  | "session_mismatch"
+  | "no_permit"
+  | "not_org_project"
+  | "bad_path"
+  | "bad_body"
+  // the platform's own refusal, relayed: its status only
+  | `answer_${number}`
   | "binding_refused"
   | "binding_error"
   | "no_secret"
@@ -381,30 +397,43 @@ export const handleDoorRequest = async (
   };
   const method = request.method;
   if (method !== "GET" && method !== "POST" && method !== "PUT") {
+    log("method");
     return refuse("invalid", 405);
   }
   if (door.enabled === false) {
+    log("disabled");
     return refuse("not_found", 404);
   }
-  preventCrossOriginCookie(request);
-  allowedDestinations(request, ["empty"]);
-  await deps.checkCsrf(request);
+  try {
+    preventCrossOriginCookie(request);
+    allowedDestinations(request, ["empty"]);
+    await deps.checkCsrf(request);
+  } catch (error) {
+    // not a fetch from the builder's own page, or no CSRF token
+    log("not_page_fetch");
+    throw error;
+  }
   if (projectId === undefined) {
+    log("no_project");
     return refuse("not_found", 404);
   }
 
   const context = await deps.createContext(request);
   if (context.authorization.type === "anonymous") {
+    log("anonymous");
     return refuse("unauthorized", 401);
   }
   if (context.authorization.type !== "user") {
+    log("not_user");
     return refuse("forbidden", 403);
   }
   const session = await deps.readSession(request);
   if (session === null) {
+    log("no_session");
     return refuse("unauthorized", 401);
   }
   if (session.userId !== context.authorization.userId) {
+    log("session_mismatch");
     return refuse("forbidden", 403);
   }
 
@@ -428,6 +457,7 @@ export const handleDoorRequest = async (
 
   const permit = method === "GET" ? "view" : "edit";
   if ((await deps.hasPermit(projectId, permit, context)) === false) {
+    log("no_permit");
     return refuse("forbidden", 403);
   }
 
@@ -443,12 +473,14 @@ export const handleDoorRequest = async (
     return refuse("unavailable", 503);
   }
   if ("none" in owner) {
+    log("not_org_project");
     return refuse("forbidden", 403);
   }
   const org = owner.organizationId.toLowerCase();
 
   const url = new URL(request.url);
   if (ENCODED_SEPARATOR.test(url.pathname) || url.pathname.includes("\\")) {
+    log("bad_path");
     return refuse("not_found", 404);
   }
   const match = matchDoorPath(
@@ -463,11 +495,13 @@ export const handleDoorRequest = async (
     match === undefined ||
     url.pathname.endsWith(`/${match.path}`) === false
   ) {
+    log("bad_path");
     return refuse("not_found", 404);
   }
 
   const body = await readDoorBody(request, match, door);
   if (body === undefined) {
+    log("bad_body");
     return refuse("invalid", 400);
   }
 
@@ -504,6 +538,9 @@ export const handleDoorRequest = async (
   });
   switch (answer.kind) {
     case "answer":
+      if (answer.status >= 400) {
+        log(`answer_${answer.status}`);
+      }
       return new Response(answer.bytes as Uint8Array<ArrayBuffer>, {
         status: answer.status,
         headers: {

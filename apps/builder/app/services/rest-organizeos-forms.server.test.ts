@@ -196,6 +196,32 @@ describe("rest.organizeos-forms", () => {
     expect(asked).toEqual([]);
   });
 
+  test("every refusal logs its step's code, and a relayed refusal its status", async () => {
+    const logged = vi.mocked(console.error);
+    state.enabled = false;
+    await call();
+    state.enabled = true;
+    state.permits = { view: false, edit: false };
+    await call();
+    state.permits = { view: true, edit: true };
+    state.owner = { none: true };
+    await call();
+    state.owner = { organizationId: org };
+    state.answer = {
+      kind: "answer",
+      status: 401,
+      bytes: utf8('{"error":"refused"}'),
+    };
+    const relayed = await call();
+    expect(relayed.status).toBe(401);
+    expect(logged.mock.calls).toEqual([
+      ["[organizeos-forms] disabled"],
+      ["[organizeos-forms] no_permit"],
+      ["[organizeos-forms] not_org_project"],
+      ["[organizeos-forms] answer_401"],
+    ]);
+  });
+
   test.each([
     ["GET", "collections", ""],
     ["PUT", "builds/b1/fields", ""],
