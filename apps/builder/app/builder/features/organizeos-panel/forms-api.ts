@@ -191,7 +191,14 @@ const request = async <Value, Answer>(
       init.body = JSON.stringify(send.json);
     }
     response = await fetch(path, init);
-  } catch {
+  } catch (error) {
+    // codes only: what failed, never a value (the person can read this in the
+    // browser's console when a form cannot be created)
+    console.error(
+      "[organizeos-forms] no answer",
+      send.method,
+      error instanceof Error ? error.name : "error"
+    );
     return { ok: false, error: "lost" };
   }
   let body: unknown;
@@ -200,18 +207,30 @@ const request = async <Value, Answer>(
   } catch (error) {
     // the timeout can land while the body is read: the answer, an F3 that
     // made its form among them, is lost, not refused
-    return error instanceof DOMException &&
+    if (
+      error instanceof DOMException &&
       (error.name === "TimeoutError" || error.name === "AbortError")
-      ? { ok: false, error: "lost" }
-      : unavailable;
+    ) {
+      return { ok: false, error: "lost" };
+    }
+    console.error("[organizeos-forms] not json", send.method, response.status);
+    return unavailable;
   }
   if (response.ok) {
     const parsed = schema.safeParse(body);
-    return parsed.success
-      ? { ok: true, value: read(parsed.data) }
-      : unavailable;
+    if (parsed.success) {
+      return { ok: true, value: read(parsed.data) };
+    }
+    console.error("[organizeos-forms] bad shape", send.method, response.status);
+    return unavailable;
   }
   const failure = failureSchema.safeParse(body);
+  console.error(
+    "[organizeos-forms] refused",
+    send.method,
+    response.status,
+    failure.success ? failure.data.error : "unknown"
+  );
   return failure.success
     ? { ok: false, error: failure.data.error }
     : unavailable;

@@ -54,6 +54,13 @@ export const siteFormInserts: ReadonlyMap<
 /** The toast of an insert or a template whose form could not be created. */
 export const SITE_FORM_CREATE_FAILED = "Couldn't create the form. Try again.";
 
+/**
+ * The toast with the failure's code after it, so a person can say which
+ * failure they hit: "Couldn't create the form. Try again. (lost)".
+ */
+export const siteFormCreateFailed = (error: string) =>
+  `${SITE_FORM_CREATE_FAILED} (${error})`;
+
 /** F3's title limit. */
 export const SITE_FORM_TITLE_MAX = 200;
 

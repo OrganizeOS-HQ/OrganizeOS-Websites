@@ -3489,7 +3489,7 @@ describe("a forms insert with the site forms switch on", () => {
     expect(await insertOrganizeosBlock(card)).toBe(false);
     expect(getStores()).toEqual(before);
     expect(toastError).toHaveBeenCalledWith(
-      "Couldn't create the form. Try again."
+      "Couldn't create the form. Try again. (forbidden)"
     );
     expect(invalidateResource).not.toHaveBeenCalled();
   });
@@ -3649,7 +3649,7 @@ describe("a forms insert with the site forms switch on", () => {
       expect(await insertOrganizeosBlock(joinCard)).toBe(false);
       expect(getStores()).toEqual(before);
       expect(toastError).toHaveBeenCalledWith(
-        "Couldn't create the form. Try again."
+        "Couldn't create the form. Try again. (forbidden)"
       );
     });
 

@@ -2622,7 +2622,7 @@ collection }` invalidates, through `invalidateResource`, every current
     marked (`siteForm`), its Fields carrying the template's definition, the
     intro's org name filled in ("News and actions from us." without one), and
     the Forms Resource reloaded. A failed create writes
-    nothing and shows "Couldn't create the form. Try again.". With the
+    nothing and shows "Couldn't create the form. Try again." with the failure's code after it in parentheses (`lost`, `unavailable`, `forbidden`, `plan` and so on; the browser console names the status too). With the
     switch off a card key is refused as an unknown block.
   - The Event List's entry is Upcoming Events under "OrganizeOS Upcoming
     Events", with three binds: the collection's (`events`) `data` =
