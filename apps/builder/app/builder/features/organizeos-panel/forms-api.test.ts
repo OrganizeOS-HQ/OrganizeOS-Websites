@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
+import { __testing__ as builderApiTesting } from "~/shared/builder-api";
 import accessFixture from "~/shared/__fixtures__/forms-door/f0-access.json";
 import catalogFixture from "~/shared/__fixtures__/forms-door/f1-catalog.json";
 import formsFixture from "~/shared/__fixtures__/forms-door/f2-forms.json";
@@ -25,6 +26,10 @@ const { routeFetch } = vi.hoisted(() => ({ routeFetch: vi.fn() }));
 vi.mock("~/shared/fetch.client", () => ({
   fetch: (...args: unknown[]) => routeFetch(...args),
 }));
+
+// the request is made by the builder window's API, as it is for a block
+// dropped on the canvas, whose own window holds no CSRF token
+afterAll(builderApiTesting.useLocalApi());
 
 const projectId = "project-1";
 const base = `/rest/organizeos-forms/${projectId}`;
@@ -191,6 +196,17 @@ describe("the forms door client", () => {
       ok: false,
       error: "unavailable",
     });
+  });
+
+  test("the builder window sends nothing but the forms relay's paths", () => {
+    expect(() =>
+      builderApiTesting.api.siteFormsRequest(
+        "/rest/patch",
+        { method: "POST" },
+        FORMS_REQUEST_TIMEOUT_MS
+      )
+    ).toThrow();
+    expect(routeFetch).not.toHaveBeenCalled();
   });
 
   test("a failed send, or the client's own 15 second timeout, is lost", async () => {
