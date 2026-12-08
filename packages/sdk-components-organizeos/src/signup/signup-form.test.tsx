@@ -210,6 +210,22 @@ describe("parts", () => {
     expect(input.getAttribute("aria-describedby")).toBe(message.id);
     expect(input.hasAttribute("aria-invalid")).toBe(false);
     expect(input.hasAttribute("data-invalid")).toBe(false);
+    expect(message.hidden).toBe(false);
+  });
+
+  test("a Field Message with no hint and no error is hidden", () => {
+    render(
+      <Sdk renderer={undefined}>
+        <SignupForm data={forms}>
+          <TestField name="email" label="Email" />
+        </SignupForm>
+      </Sdk>
+    );
+    const input = screen.getByLabelText("Email");
+    const message = document.getElementById(
+      input.getAttribute("aria-describedby") ?? ""
+    );
+    expect(message?.hidden).toBe(true);
   });
 
   test("a Field Input renders the element its field's type calls for", () => {
@@ -803,6 +819,7 @@ describe("states", () => {
     const message = document.getElementById(messageId);
     expect(message?.textContent).toBe("Enter a valid email address.");
     expect(message?.hasAttribute("data-invalid")).toBe(true);
+    expect(message?.hidden).toBe(false);
   });
 
   test("the Submit Button is disabled with data-state while submitting", async () => {

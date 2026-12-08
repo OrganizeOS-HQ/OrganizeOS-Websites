@@ -1,4 +1,5 @@
 import {
+  Children,
   createContext,
   forwardRef,
   useCallback,
@@ -339,8 +340,8 @@ FieldInput.displayName = "FieldInput";
 
 /**
  * Field Message: the field's error text after the platform refuses it; its
- * own children (a hint) otherwise. The input points at it with
- * `aria-describedby`.
+ * own children (a hint) otherwise, and hidden while it has neither. The input
+ * points at it with `aria-describedby`.
  */
 export const FieldMessage = forwardRef<
   ElementRef<"div">,
@@ -348,11 +349,17 @@ export const FieldMessage = forwardRef<
 >(({ children, ...props }, ref) => {
   const field = useContext(FieldContext);
   const error = field?.error;
+  // nothing to say: out of the layout, so it adds no gap under the input and
+  // the canvas draws no empty box for it
+  const isEmpty =
+    error === undefined &&
+    Children.toArray(children).every((child) => child === "");
   return (
     <div
       {...props}
       id={field?.messageId ?? props.id}
       data-invalid={error === undefined ? undefined : ""}
+      hidden={isEmpty ? true : props.hidden}
       ref={ref}
     >
       {error ?? children}

@@ -1615,7 +1615,8 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
     tree the builder inserts for a field, so a template's Field and an
     inserted one are the same: a Field with "OS Field", a Field Label holding
     the field's label as placeholder text, a Field Input with "OS Input" and a
-    Field Message with "OS Message". A checkbox lays out as a row (the box,
+    Field Message with "OS Message" (hidden while it holds no hint and no
+    error, so it takes no room and the canvas draws no empty box). A checkbox lays out as a row (the box,
     then its label, then the message on a line of its own); a consent field's
     Field Label holds no text, only the expression `consentLabelExpression`
     (`""`), so the canvas, which edits only text with no expression in it,
