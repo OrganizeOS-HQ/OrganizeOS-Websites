@@ -1,0 +1,983 @@
+// R2, Task 6: Divider splits up to the root at the caret (T2, F6), with
+// U4 (the end of the content's last block that is not a root paragraph),
+// U5 (an empty block) and U6 (an ordered list counts from 1 again). The
+// cells are Task 2 Step 5's, measured at `<base>`; a cell `<base>` already
+// meets is titled a control. Every cell goes through `expectEdit`: the
+// write, one onChange, undo, redo, no console error, each step under
+// 2,000 ms and the fixed point.
+import { describe, expect, test } from "vitest";
+import { act } from "react-dom/test-utils";
+import { userEvent } from "@vitest/browser/context";
+import { $getRoot, $isElementNode, type LexicalNode } from "lexical";
+import {
+  at,
+  button,
+  caretKey,
+  expectEdit,
+  type Step,
+  then,
+} from "./rich-text-line-test-kit";
+import { editable, editorOf, settle } from "./rich-text-test-harness";
+
+const A = (text: string) => `<a href="https://example.org/a">${text}</a>`;
+const LI = (middle: string) =>
+  `<ul><li>Pw</li><li>${middle}</li><li>Nw</li></ul>`;
+
+/** A real click in the `nth` empty element matching `selector`. */
+const clickEmpty =
+  (selector: string, nth = 0): Step =>
+  async () => {
+    const target = editable()!.querySelectorAll<HTMLElement>(selector)[nth];
+    expect(target, `an empty ${selector}`).toBeDefined();
+    await userEvent.click(target);
+    await settle();
+  };
+
+const $all = (type: string) => {
+  const found: LexicalNode[] = [];
+  const walk = (node: LexicalNode) => {
+    if (node.getType() === type) {
+      found.push(node);
+    }
+    if ($isElementNode(node)) {
+      node.getChildren().forEach(walk);
+    }
+  };
+  walk($getRoot());
+  return found;
+};
+
+/** A real click on the field, then an element point on the `nth` `type`. */
+const onByCode =
+  (type: string, offset: number, nth = 0): Step =>
+  async () => {
+    await userEvent.click(editable()!);
+    await settle();
+    await act(async () => {
+      editorOf()!.update(() => {
+        const found = $all(type)[nth];
+        if ($isElementNode(found)) {
+          found.select(offset, offset);
+        }
+      });
+    });
+    await settle();
+  };
+
+/** The place's own check: the caret it left, as measured at `<base>`. */
+const expectCaret =
+  (caret: string): Step =>
+  async () => {
+    expect(caretKey(), "the caret the place left").toBe(caret);
+  };
+
+type Cell = {
+  container: string;
+  stored: string;
+  /** The place, as Task 2 Step 5 named it. */
+  how: string;
+  place: Step;
+  placed: string;
+  write: string;
+  caret: string;
+  /** "control" where `<base>` writes this; otherwise the rule that gives it. */
+  by: "control" | "T2" | "U4" | "U5" | "T2, T70.5" | "T2, T70.9" | "T2, T86.2";
+  fixedPoint?: boolean;
+};
+
+const click = (word: string, offset: number): [string, Step] => [
+  `${word}@${offset}`,
+  at(word, offset),
+];
+
+const cell = (
+  container: string,
+  stored: string,
+  [how, place]: [string, Step],
+  placed: string,
+  write: string,
+  caret: string,
+  by: Cell["by"],
+  fixedPoint?: boolean
+): Cell => ({
+  container,
+  stored,
+  how,
+  place,
+  placed,
+  write,
+  caret,
+  by,
+  fixedPoint,
+});
+
+const ROOT = "<p>T0w</p><p>T1w</p>";
+const H2 = "<h2>H0w</h2><p>T1w</p>";
+const CODE = "<pre><code>C0w</code></pre><p>T1w</p>";
+const QP = "<blockquote><p>Q0a</p><p>Q0b</p></blockquote><p>T1w</p>";
+const QT = "<blockquote>Q0w</blockquote><p>T1w</p>";
+const UL = "<ul><li>Pw</li><li>Mw</li><li>Nw</li></ul>";
+const OL = "<ol><li>Pw</li><li>Mw</li><li>Nw</li></ol>";
+const OL4 = "<ol><li>Pw</li><li>Mw</li><li>Ow</li><li>Nw</li></ol><p>T1w</p>";
+const NEST = "<ul><li>Aw<ul><li>Bw</li><li>Cw</li></ul></li><li>Dw</li></ul>";
+const QBR = LI("<blockquote><p>Q0w</p></blockquote><br><hr>");
+const QTR = LI("<blockquote><p>Q0w</p></blockquote>T1w<hr>");
+const CR_D2 =
+  "<ul><li>Aw<ul><li>Pw</li><li><pre><code>C0w</code></pre><hr></li><li>Nw</li></ul></li></ul>";
+const QR = LI("<blockquote><p>Q0w</p></blockquote><hr>");
+const TR = LI("T0w<hr>");
+const RT = LI("<hr>T1w");
+const TRT = LI("T0w<hr>T2w");
+const RR = LI("<hr><hr>");
+const XQ = "<blockquote>X0w<hr>X2w</blockquote>";
+const NESTED_TRT =
+  "<ul><li>Aw<ul><li>T0w<hr>T2w</li></ul></li><li>Dw</li></ul>";
+
+const byCode = (type: string, offset: number, nth = 0): [string, Step] => [
+  `${type}${nth === 0 ? "" : ` ${nth}`}@${offset} by code`,
+  onByCode(type, offset, nth),
+];
+const empty = (selector: string, nth = 0): [string, Step] => [
+  `the empty ${selector}`,
+  clickEmpty(selector, nth),
+];
+
+const CELLS: Cell[] = [
+  // root paragraphs
+  cell(
+    "root paragraphs",
+    ROOT,
+    click("T0w", 0),
+    "text:T0w@0",
+    "<hr /><p>T0w</p><p>T1w</p>",
+    "text:T0w@0",
+    "T2"
+  ),
+  cell(
+    "root paragraphs",
+    ROOT,
+    click("T0w", 1),
+    "text:T0w@1",
+    "<p>T</p><hr /><p>0w</p><p>T1w</p>",
+    "text:0w@0",
+    "control"
+  ),
+  cell(
+    "root paragraphs",
+    ROOT,
+    click("T0w", 3),
+    "text:T0w@3",
+    "<p>T0w</p><hr /><p></p><p>T1w</p>",
+    "element:paragraph@0",
+    "control"
+  ),
+  cell(
+    "root paragraphs",
+    ROOT,
+    click("T1w", 0),
+    "text:T1w@0",
+    "<p>T0w</p><hr /><p>T1w</p>",
+    "text:T1w@0",
+    "T2"
+  ),
+  cell(
+    "root paragraphs",
+    ROOT,
+    click("T1w", 3),
+    "text:T1w@3",
+    "<p>T0w</p><p>T1w</p><hr /><p></p>",
+    "element:paragraph@0",
+    "control"
+  ),
+  // headings
+  cell(
+    "heading first (h2)",
+    H2,
+    click("H0w", 0),
+    "text:H0w@0",
+    "<hr /><h2>H0w</h2><p>T1w</p>",
+    "text:H0w@0",
+    "T2"
+  ),
+  cell(
+    "heading first (h2)",
+    H2,
+    click("H0w", 1),
+    "text:H0w@1",
+    "<h2>H</h2><hr /><h2>0w</h2><p>T1w</p>",
+    "text:0w@0",
+    "control"
+  ),
+  cell(
+    "heading first (h2)",
+    H2,
+    click("H0w", 3),
+    "text:H0w@3",
+    "<h2>H0w</h2><hr /><p>T1w</p>",
+    "text:T1w@0",
+    "T2"
+  ),
+  cell(
+    "heading last (h3)",
+    "<p>T0w</p><h3>H1w</h3>",
+    click("H1w", 3),
+    "text:H1w@3",
+    "<p>T0w</p><h3>H1w</h3><hr /><p></p>",
+    "element:paragraph@0",
+    "U4"
+  ),
+  cell(
+    "heading last (h4)",
+    "<p>T0w</p><h4>H1w</h4>",
+    click("H1w", 1),
+    "text:H1w@1",
+    "<p>T0w</p><h4>H</h4><hr /><h4>1w</h4>",
+    "text:1w@0",
+    "control"
+  ),
+  // code
+  cell(
+    "code first",
+    CODE,
+    click("C0w", 0),
+    "text:C0w@0",
+    "<hr /><pre><code>C0w</code></pre><p>T1w</p>",
+    "text:C0w@0",
+    "T2"
+  ),
+  cell(
+    "code first",
+    CODE,
+    click("C0w", 1),
+    "text:C0w@1",
+    "<pre><code>C</code></pre><hr /><pre><code>0w</code></pre><p>T1w</p>",
+    "text:0w@0",
+    "control"
+  ),
+  cell(
+    "code first",
+    CODE,
+    click("C0w", 3),
+    "text:C0w@3",
+    "<pre><code>C0w</code></pre><hr /><p>T1w</p>",
+    "text:T1w@0",
+    "T2"
+  ),
+  cell(
+    "code last",
+    "<p>T0w</p><pre><code>C1w</code></pre>",
+    click("C1w", 1),
+    "text:C1w@1",
+    "<p>T0w</p><pre><code>C</code></pre><hr /><pre><code>1w</code></pre>",
+    "text:1w@0",
+    "control"
+  ),
+  cell(
+    "code last",
+    "<p>T0w</p><pre><code>C1w</code></pre>",
+    click("C1w", 3),
+    "text:C1w@3",
+    "<p>T0w</p><pre><code>C1w</code></pre><hr /><p></p>",
+    "element:paragraph@0",
+    "U4"
+  ),
+  // quotes
+  cell(
+    "quote of paragraphs",
+    QP,
+    click("Q0a", 0),
+    "text:Q0a@0",
+    "<hr /><blockquote><p>Q0a</p><p>Q0b</p></blockquote><p>T1w</p>",
+    "text:Q0a@0",
+    "T2"
+  ),
+  cell(
+    "quote of paragraphs",
+    QP,
+    click("Q0a", 1),
+    "text:Q0a@1",
+    "<blockquote><p>Q</p></blockquote><hr /><blockquote><p>0a</p><p>Q0b</p></blockquote><p>T1w</p>",
+    "text:0a@0",
+    "control"
+  ),
+  cell(
+    "quote of paragraphs",
+    QP,
+    click("Q0a", 3),
+    "text:Q0a@3",
+    "<blockquote><p>Q0a</p></blockquote><hr /><blockquote><p>Q0b</p></blockquote><p>T1w</p>",
+    "text:Q0b@0",
+    "T2"
+  ),
+  cell(
+    "quote of paragraphs",
+    QP,
+    click("Q0b", 0),
+    "text:Q0b@0",
+    "<blockquote><p>Q0a</p></blockquote><hr /><blockquote><p>Q0b</p></blockquote><p>T1w</p>",
+    "text:Q0b@0",
+    "T2"
+  ),
+  cell(
+    "quote of paragraphs",
+    QP,
+    click("Q0b", 3),
+    "text:Q0b@3",
+    "<blockquote><p>Q0a</p><p>Q0b</p></blockquote><hr /><p>T1w</p>",
+    "text:T1w@0",
+    "T2"
+  ),
+  cell(
+    "quote last",
+    "<p>T0w</p><blockquote><p>Q1w</p></blockquote>",
+    click("Q1w", 1),
+    "text:Q1w@1",
+    "<p>T0w</p><blockquote><p>Q</p></blockquote><hr /><blockquote><p>1w</p></blockquote>",
+    "text:1w@0",
+    "control"
+  ),
+  cell(
+    "quote last",
+    "<p>T0w</p><blockquote><p>Q1w</p></blockquote>",
+    click("Q1w", 3),
+    "text:Q1w@3",
+    "<p>T0w</p><blockquote><p>Q1w</p></blockquote><hr /><p></p>",
+    "element:paragraph@0",
+    "U4"
+  ),
+  cell(
+    "quote of text",
+    QT,
+    click("Q0w", 0),
+    "text:Q0w@0",
+    "<hr /><blockquote>Q0w</blockquote><p>T1w</p>",
+    "text:Q0w@0",
+    "T2"
+  ),
+  cell(
+    "quote of text",
+    QT,
+    click("Q0w", 1),
+    "text:Q0w@1",
+    "<blockquote>Q</blockquote><hr /><blockquote>0w</blockquote><p>T1w</p>",
+    "text:0w@0",
+    "control"
+  ),
+  cell(
+    "quote of text",
+    QT,
+    click("Q0w", 3),
+    "text:Q0w@3",
+    "<blockquote>Q0w</blockquote><hr /><p>T1w</p>",
+    "text:T1w@0",
+    "T2"
+  ),
+  // lists
+  cell(
+    "bulleted list",
+    UL,
+    click("Pw", 0),
+    "text:Pw@0",
+    "<hr /><ul><li>Pw</li><li>Mw</li><li>Nw</li></ul>",
+    "text:Pw@0",
+    "T2"
+  ),
+  cell(
+    "bulleted list",
+    UL,
+    click("Pw", 2),
+    "text:Pw@2",
+    "<ul><li>Pw</li></ul><hr /><ul><li>Mw</li><li>Nw</li></ul>",
+    "text:Mw@0",
+    "T2, T86.2"
+  ),
+  cell(
+    "bulleted list",
+    UL,
+    click("Mw", 0),
+    "text:Mw@0",
+    "<ul><li>Pw</li></ul><hr /><ul><li>Mw</li><li>Nw</li></ul>",
+    "text:Mw@0",
+    "T2"
+  ),
+  cell(
+    "bulleted list",
+    UL,
+    click("Mw", 1),
+    "text:Mw@1",
+    "<ul><li>Pw</li><li>M</li></ul><hr /><ul><li>w</li><li>Nw</li></ul>",
+    "text:w@0",
+    "control"
+  ),
+  cell(
+    "bulleted list",
+    UL,
+    click("Mw", 2),
+    "text:Mw@2",
+    "<ul><li>Pw</li><li>Mw</li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "T2"
+  ),
+  cell(
+    "bulleted list",
+    UL,
+    click("Nw", 0),
+    "text:Nw@0",
+    "<ul><li>Pw</li><li>Mw</li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "T2"
+  ),
+  cell(
+    "bulleted list",
+    UL,
+    click("Nw", 2),
+    "text:Nw@2",
+    "<ul><li>Pw</li><li>Mw</li><li>Nw</li></ul><hr /><p></p>",
+    "element:paragraph@0",
+    "U4"
+  ),
+  cell(
+    "list then paragraph",
+    "<ul><li>Pw</li><li>Nw</li></ul><p>T1w</p>",
+    click("Nw", 2),
+    "text:Nw@2",
+    "<ul><li>Pw</li><li>Nw</li></ul><hr /><p>T1w</p>",
+    "text:T1w@0",
+    "T2"
+  ),
+  cell(
+    "numbered list",
+    OL,
+    click("Pw", 2),
+    "text:Pw@2",
+    "<ol><li>Pw</li></ol><hr /><ol><li>Mw</li><li>Nw</li></ol>",
+    "text:Mw@0",
+    "T2, T86.2"
+  ),
+  cell(
+    "numbered list",
+    OL,
+    click("Mw", 1),
+    "text:Mw@1",
+    "<ol><li>Pw</li><li>M</li></ol><hr /><ol><li>w</li><li>Nw</li></ol>",
+    "text:w@0",
+    "control"
+  ),
+  cell(
+    "numbered list",
+    OL,
+    click("Mw", 2),
+    "text:Mw@2",
+    "<ol><li>Pw</li><li>Mw</li></ol><hr /><ol><li>Nw</li></ol>",
+    "text:Nw@0",
+    "T2"
+  ),
+  cell(
+    "numbered list",
+    OL,
+    click("Nw", 2),
+    "text:Nw@2",
+    "<ol><li>Pw</li><li>Mw</li><li>Nw</li></ol><hr /><p></p>",
+    "element:paragraph@0",
+    "U4"
+  ),
+  cell(
+    "numbered list of four",
+    OL4,
+    click("Mw", 1),
+    "text:Mw@1",
+    "<ol><li>Pw</li><li>M</li></ol><hr /><ol><li>w</li><li>Ow</li><li>Nw</li></ol><p>T1w</p>",
+    "text:w@0",
+    "control"
+  ),
+  cell(
+    "numbered list of four",
+    OL4,
+    click("Mw", 2),
+    "text:Mw@2",
+    "<ol><li>Pw</li><li>Mw</li></ol><hr /><ol><li>Ow</li><li>Nw</li></ol><p>T1w</p>",
+    "text:Ow@0",
+    "T2"
+  ),
+  // a nested item
+  cell(
+    "nested item",
+    NEST,
+    click("Aw", 0),
+    "text:Aw@0",
+    "<hr /><ul><li>Aw<ul><li>Bw</li><li>Cw</li></ul></li><li>Dw</li></ul>",
+    "text:Aw@0",
+    "T2"
+  ),
+  cell(
+    "nested item",
+    NEST,
+    click("Aw", 1),
+    "text:Aw@1",
+    "<ul><li>A</li></ul><hr /><ul><li>w<ul><li>Bw</li><li>Cw</li></ul></li><li>Dw</li></ul>",
+    "text:w@0",
+    "control"
+  ),
+  cell(
+    "nested item",
+    NEST,
+    click("Aw", 2),
+    "text:Aw@2",
+    "<ul><li>Aw</li></ul><hr /><ul><li><ul><li>Bw</li><li>Cw</li></ul></li><li>Dw</li></ul>",
+    "text:Bw@0",
+    "T2, T86.2"
+  ),
+  cell(
+    "nested item",
+    NEST,
+    click("Bw", 0),
+    "text:Bw@0",
+    "<ul><li>Aw</li></ul><hr /><ul><li><ul><li>Bw</li><li>Cw</li></ul></li><li>Dw</li></ul>",
+    "text:Bw@0",
+    "T2"
+  ),
+  cell(
+    "nested item",
+    NEST,
+    click("Bw", 1),
+    "text:Bw@1",
+    "<ul><li>Aw<ul><li>B</li></ul></li></ul><hr /><ul><li><ul><li>w</li><li>Cw</li></ul></li><li>Dw</li></ul>",
+    "text:w@0",
+    "control"
+  ),
+  cell(
+    "nested item",
+    NEST,
+    click("Bw", 2),
+    "text:Bw@2",
+    "<ul><li>Aw<ul><li>Bw</li></ul></li></ul><hr /><ul><li><ul><li>Cw</li></ul></li><li>Dw</li></ul>",
+    "text:Cw@0",
+    "T2, T86.2"
+  ),
+  cell(
+    "nested item",
+    NEST,
+    click("Cw", 2),
+    "text:Cw@2",
+    "<ul><li>Aw<ul><li>Bw</li><li>Cw</li></ul></li></ul><hr /><ul><li>Dw</li></ul>",
+    "text:Dw@0",
+    "T2"
+  ),
+  // empty blocks
+  cell(
+    "empty paragraph",
+    "<p>T0w</p><p></p><p>T2w</p>",
+    empty("p", 1),
+    "element:paragraph@0",
+    "<p>T0w</p><p></p><hr /><p>T2w</p>",
+    "text:T2w@0",
+    "U5"
+  ),
+  // the editor holds `<p></p><hr /><p></p>`; a value with no text is
+  // handed out empty (P4, U10)
+  cell(
+    "empty paragraph alone",
+    "<p></p>",
+    empty("p", 0),
+    "element:paragraph@0",
+    "",
+    "element:paragraph@0",
+    "control",
+    false
+  ),
+  cell(
+    "empty item",
+    "<ul><li>Pw</li><li></li><li>Nw</li></ul>",
+    empty("li", 1),
+    "element:listitem@0",
+    "<ul><li>Pw</li><li></li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "U5"
+  ),
+  cell(
+    "empty heading",
+    "<p>T0w</p><h2></h2><p>T2w</p>",
+    empty("h2", 0),
+    "element:heading@0",
+    "<p>T0w</p><h2></h2><hr /><p>T2w</p>",
+    "text:T2w@0",
+    "U5"
+  ),
+  cell(
+    "empty quote paragraph",
+    "<p>T0w</p><blockquote><p></p></blockquote><p>T2w</p>",
+    empty("blockquote", 0),
+    "element:paragraph@0",
+    "<p>T0w</p><blockquote></blockquote><hr /><p>T2w</p>",
+    "text:T2w@0",
+    "U5"
+  ),
+  // links at a block's edge
+  cell(
+    "link at a paragraph's start",
+    `<p>${A("Lw")}T1w</p><p>T2w</p>`,
+    click("Lw", 0),
+    "text:Lw@0",
+    "<hr /><p><a>Lw</a>T1w</p><p>T2w</p>",
+    "text:Lw@0",
+    "T2"
+  ),
+  cell(
+    "link at a paragraph's start",
+    `<p>${A("Lw")}T1w</p><p>T2w</p>`,
+    click("Lw", 1),
+    "text:Lw@1",
+    "<p><a>L</a></p><hr /><p><a>w</a>T1w</p><p>T2w</p>",
+    "text:w@0",
+    "control"
+  ),
+  cell(
+    "link at a paragraph's end",
+    `<p>T0w${A("Lw")}</p><p>T2w</p>`,
+    click("Lw", 1),
+    "text:Lw@1",
+    "<p>T0w<a>L</a></p><hr /><p><a>w</a></p><p>T2w</p>",
+    "text:w@0",
+    "control"
+  ),
+  cell(
+    "link at a paragraph's end",
+    `<p>T0w${A("Lw")}</p><p>T2w</p>`,
+    click("Lw", 2),
+    "text:Lw@2",
+    "<p>T0w<a>Lw</a></p><hr /><p></p><p>T2w</p>",
+    "element:paragraph@0",
+    "T2"
+  ),
+  cell(
+    "link at an item's end",
+    `<ul><li>Pw${A("Lw")}</li><li>Nw</li></ul>`,
+    click("Lw", 2),
+    "text:Lw@2",
+    "<ul><li>Pw<a>Lw</a></li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "T2"
+  ),
+  cell(
+    "link at an item's start",
+    `<ul><li>Pw</li><li>${A("Lw")}Nw</li></ul>`,
+    click("Lw", 0),
+    "text:Lw@0",
+    "<ul><li>Pw</li></ul><hr /><ul><li><a>Lw</a>Nw</li></ul>",
+    "text:Lw@0",
+    "T2"
+  ),
+  cell(
+    "link at a heading's end",
+    `<h2>H0w${A("Lw")}</h2><p>T1w</p>`,
+    click("Lw", 2),
+    "text:Lw@2",
+    "<h2>H0w<a>Lw</a></h2><hr /><p>T1w</p>",
+    "text:T1w@0",
+    "T2"
+  ),
+  // a root rule
+  cell(
+    "root rule between paragraphs",
+    "<p>T0w</p><hr><p>T2w</p>",
+    click("T0w", 3),
+    "text:T0w@3",
+    "<p>T0w</p><hr /><p></p><hr /><p>T2w</p>",
+    "element:paragraph@0",
+    "control"
+  ),
+  cell(
+    "root rule between paragraphs",
+    "<p>T0w</p><hr><p>T2w</p>",
+    click("T2w", 0),
+    "text:T2w@0",
+    "<p>T0w</p><hr /><hr /><p>T2w</p>",
+    "text:T2w@0",
+    "T2"
+  ),
+  // the cells earlier rulings left for R2
+  cell(
+    "lined QBR",
+    QBR,
+    click("Nw", 0),
+    "text:Nw@0",
+    "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><br /><hr /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "T2, T70.5"
+  ),
+  cell(
+    "lined QBR",
+    QBR,
+    click("Pw", 2),
+    "text:Pw@2",
+    "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>Q0w</p></blockquote><br /><hr /></li><li>Nw</li></ul>",
+    "text:Q0w@0",
+    "T2, T86.2"
+  ),
+  cell(
+    "lined QTR",
+    QTR,
+    click("Nw", 0),
+    "text:Nw@0",
+    "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote>T1w<hr /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "T2, T70.5"
+  ),
+  cell(
+    "lined QTR",
+    QTR,
+    click("T1w", 3),
+    "text:T1w@3",
+    "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote>T1w</li></ul><hr /><ul><li><hr /></li><li>Nw</li></ul>",
+    "element:listitem@0",
+    "control"
+  ),
+  cell(
+    "lined QTR",
+    QTR,
+    click("T1w", 0),
+    "text:T1w@0",
+    "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote></li></ul><hr /><ul><li>T1w<hr /></li><li>Nw</li></ul>",
+    "text:T1w@0",
+    "control"
+  ),
+  cell(
+    "lined CR d2",
+    CR_D2,
+    click("Nw", 0),
+    "text:Nw@0",
+    "<ul><li>Aw<ul><li>Pw</li><li><pre><code>C0w</code></pre><hr /></li></ul></li></ul><hr /><ul><li><ul><li>Nw</li></ul></li></ul>",
+    "text:Nw@0",
+    "T2, T70.5"
+  ),
+  cell(
+    "lined QR",
+    QR,
+    byCode("listitem", 2, 1),
+    "element:listitem@2",
+    "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><hr /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "T2, T70.9"
+  ),
+  cell(
+    "lined QR",
+    QR,
+    click("Q0w", 3),
+    "text:Q0w@3",
+    "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote></li></ul><hr /><ul><li><hr /></li><li>Nw</li></ul>",
+    "element:listitem@0",
+    "control"
+  ),
+  cell(
+    "lined TR",
+    TR,
+    click("T0w", 0),
+    "text:T0w@0",
+    "<ul><li>Pw</li></ul><hr /><ul><li>T0w<hr /></li><li>Nw</li></ul>",
+    "text:T0w@0",
+    "T2"
+  ),
+  cell(
+    "lined TR",
+    TR,
+    click("T0w", 1),
+    "text:T0w@1",
+    "<ul><li>Pw</li><li>T</li></ul><hr /><ul><li>0w<hr /></li><li>Nw</li></ul>",
+    "text:0w@0",
+    "control"
+  ),
+  cell(
+    "lined TR",
+    TR,
+    click("T0w", 3),
+    "text:T0w@3",
+    "<ul><li>Pw</li><li>T0w</li></ul><hr /><ul><li><hr /></li><li>Nw</li></ul>",
+    "element:listitem@0",
+    "control"
+  ),
+  cell(
+    "lined TR",
+    TR,
+    byCode("listitem", 2, 1),
+    "element:listitem@2",
+    "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "U5"
+  ),
+  cell(
+    "lined RT",
+    RT,
+    byCode("listitem", 0, 1),
+    "element:listitem@0",
+    "<ul><li>Pw</li></ul><hr /><ul><li><hr />T1w</li><li>Nw</li></ul>",
+    "element:listitem@0",
+    "U5"
+  ),
+  cell(
+    "lined RT",
+    RT,
+    click("T1w", 0),
+    "text:T1w@0",
+    "<ul><li>Pw</li><li><hr /></li></ul><hr /><ul><li>T1w</li><li>Nw</li></ul>",
+    "text:T1w@0",
+    "control"
+  ),
+  cell(
+    "lined RT",
+    RT,
+    click("T1w", 3),
+    "text:T1w@3",
+    "<ul><li>Pw</li><li><hr />T1w</li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "T2"
+  ),
+  cell(
+    "lined TRT",
+    TRT,
+    click("T0w", 3),
+    "text:T0w@3",
+    "<ul><li>Pw</li><li>T0w</li></ul><hr /><ul><li><hr />T2w</li><li>Nw</li></ul>",
+    "element:listitem@0",
+    "control"
+  ),
+  cell(
+    "lined TRT",
+    TRT,
+    click("T2w", 0),
+    "text:T2w@0",
+    "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>T2w</li><li>Nw</li></ul>",
+    "text:T2w@0",
+    "control"
+  ),
+  cell(
+    "lined TRT",
+    TRT,
+    click("T2w", 1),
+    "text:T2w@1",
+    "<ul><li>Pw</li><li>T0w<hr />T</li></ul><hr /><ul><li>2w</li><li>Nw</li></ul>",
+    "text:2w@0",
+    "control"
+  ),
+  cell(
+    "lined RR",
+    RR,
+    byCode("listitem", 0, 1),
+    "element:listitem@0",
+    "<ul><li>Pw</li></ul><hr /><ul><li><hr /><hr /></li><li>Nw</li></ul>",
+    "element:listitem@0",
+    "U5"
+  ),
+  cell(
+    "lined RR",
+    RR,
+    byCode("listitem", 1, 1),
+    "element:listitem@1",
+    "<ul><li>Pw</li><li><hr /></li></ul><hr /><ul><li><hr /></li><li>Nw</li></ul>",
+    "element:listitem@0",
+    "control"
+  ),
+  cell(
+    "lined RR",
+    RR,
+    byCode("listitem", 2, 1),
+    "element:listitem@2",
+    "<ul><li>Pw</li><li><hr /><hr /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "text:Nw@0",
+    "U5"
+  ),
+  cell(
+    "lined quote",
+    XQ,
+    click("X0w", 3),
+    "text:X0w@3",
+    "<blockquote>X0w</blockquote><hr /><blockquote><hr />X2w</blockquote>",
+    "element:quote@0",
+    "control"
+  ),
+  cell(
+    "lined quote",
+    XQ,
+    click("X2w", 0),
+    "text:X2w@0",
+    "<blockquote>X0w<hr /></blockquote><hr /><blockquote>X2w</blockquote>",
+    "text:X2w@0",
+    "control"
+  ),
+  cell(
+    "lined quote",
+    XQ,
+    click("X2w", 1),
+    "text:X2w@1",
+    "<blockquote>X0w<hr />X</blockquote><hr /><blockquote>2w</blockquote>",
+    "text:2w@0",
+    "control"
+  ),
+  cell(
+    "lined quote",
+    XQ,
+    byCode("quote", 1),
+    "text:X0w@3",
+    "<blockquote>X0w</blockquote><hr /><blockquote><hr />X2w</blockquote>",
+    "element:quote@0",
+    "control"
+  ),
+  cell(
+    "lined item last in content",
+    "<ul><li>Pw</li><li>T0w<hr>T2w</li></ul>",
+    click("T2w", 3),
+    "text:T2w@3",
+    "<ul><li>Pw</li><li>T0w<hr />T2w</li></ul><hr /><p></p>",
+    "element:paragraph@0",
+    "U4"
+  ),
+  cell(
+    "lined nested item",
+    NESTED_TRT,
+    click("T0w", 3),
+    "text:T0w@3",
+    "<ul><li>Aw<ul><li>T0w</li></ul></li></ul><hr /><ul><li><ul><li><hr />T2w</li></ul></li><li>Dw</li></ul>",
+    "element:listitem@0",
+    "control"
+  ),
+  cell(
+    "lined nested item",
+    NESTED_TRT,
+    click("T2w", 0),
+    "text:T2w@0",
+    "<ul><li>Aw<ul><li>T0w<hr /></li></ul></li></ul><hr /><ul><li><ul><li>T2w</li></ul></li><li>Dw</li></ul>",
+    "text:T2w@0",
+    "control"
+  ),
+  cell(
+    "lined nested item",
+    NESTED_TRT,
+    click("T2w", 3),
+    "text:T2w@3",
+    "<ul><li>Aw<ul><li>T0w<hr />T2w</li></ul></li></ul><hr /><ul><li>Dw</li></ul>",
+    "text:Dw@0",
+    "T2"
+  ),
+];
+
+describe("T2, F6: Divider splits up to the root at the caret", () => {
+  test("every cell of Task 2 Step 5 is here once", () => {
+    expect(CELLS).toHaveLength(89);
+    const ids = CELLS.map((one) => `${one.container} | ${one.how}`);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  for (const one of CELLS) {
+    const title = `${one.by === "control" ? "control: " : ""}${one.container}, ${one.how}${one.by === "control" ? "" : ` (${one.by})`}`;
+    test(title, async () => {
+      await expectEdit({
+        stored: one.stored,
+        place: then(one.place, expectCaret(one.placed)),
+        action: button("Divider"),
+        write: one.write,
+        caret: one.caret,
+        fixedPoint: one.fixedPoint,
+        source: one.by,
+      });
+    });
+  }
+});

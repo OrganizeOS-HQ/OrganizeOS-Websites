@@ -234,10 +234,10 @@
     "typed": "<ul><li>Pw</li><li><a>Lw</a><hr />kNw</li></ul>"
   },
   "AR el2 Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li><a>Lw</a><hr /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li><a>Lw</a><hr /></li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "text:Lw@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>k<a>Lw</a><hr /></li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li><a>Lw</a><hr /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "AR el2 Enter": {
     "write": "<ul><li>Pw</li><li><a>Lw</a><hr /></li><li></li><li>Nw</li></ul>",
@@ -1002,10 +1002,10 @@
     "typed": "<ul><li>Pw</li><li><img /><hr />kNw</li></ul>"
   },
   "IR el2 Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li><img /><hr /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li><img /><hr /></li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "element:listitem@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>k<img /><hr /></li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li><img /><hr /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "IR el2 Enter": {
     "write": "<ul><li>Pw</li><li><img /><hr /></li><li></li><li>Nw</li></ul>",
@@ -2154,10 +2154,10 @@
     "typed": "<ul><li>Aw<ul><li>Pw</li><li>T0w<hr />kNw</li></ul></li></ul>"
   },
   "d2 TR el2 Divider": {
-    "write": "<ul><li>Aw<ul><li>Pw</li></ul></li></ul><hr /><ul><li><ul><li>T0w<hr /></li><li>Nw</li></ul></li></ul>",
+    "write": "<ul><li>Aw<ul><li>Pw</li><li>T0w<hr /></li></ul></li></ul><hr /><ul><li><ul><li>Nw</li></ul></li></ul>",
     "calls": 1,
-    "caret": "text:T0w@0",
-    "typed": "<ul><li>Aw<ul><li>Pw</li></ul></li></ul><hr /><ul><li><ul><li>kT0w<hr /></li><li>Nw</li></ul></li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Aw<ul><li>Pw</li><li>T0w<hr /></li></ul></li></ul><hr /><ul><li><ul><li>kNw</li></ul></li></ul>"
   },
   "d2 TR el2 Enter": {
     "write": "<ul><li>Aw<ul><li>Pw</li><li>T0w<hr /></li><li></li><li>Nw</li></ul></li></ul>",
@@ -2922,10 +2922,10 @@
     "typed": "<ul><li>A1w<ul><li>A2w<ul><li>A3w<ul><li>A4w<ul><li>A5w<ul><li>A6w<ul><li>T0w<hr />k</li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul>"
   },
   "d7 TR el2 Divider": {
-    "write": "<ul><li>A1w<ul><li>A2w<ul><li>A3w<ul><li>A4w<ul><li>A5w<ul><li>A6w<ul></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul><hr /><ul><li><ul><li><ul><li><ul><li><ul><li><ul><li><ul><li>T0w<hr /></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul>",
+    "write": "<ul><li>A1w<ul><li>A2w<ul><li>A3w<ul><li>A4w<ul><li>A5w<ul><li>A6w<ul><li>T0w<hr /></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul><hr /><p></p>",
     "calls": 1,
-    "caret": "text:T0w@0",
-    "typed": "<ul><li>A1w<ul><li>A2w<ul><li>A3w<ul><li>A4w<ul><li>A5w<ul><li>A6w<ul></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul><hr /><ul><li><ul><li><ul><li><ul><li><ul><li><ul><li><ul><li>kT0w<hr /></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul>"
+    "caret": "element:paragraph@0",
+    "typed": "<ul><li>A1w<ul><li>A2w<ul><li>A3w<ul><li>A4w<ul><li>A5w<ul><li>A6w<ul><li>T0w<hr /></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul><hr /><p>k</p>"
   },
   "d7 TR el2 Enter": {
     "write": "<ul><li>A1w<ul><li>A2w<ul><li>A3w<ul><li>A4w<ul><li>A5w<ul><li>A6w<ul><li>T0w<hr /></li><li></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul>",
@@ -3306,10 +3306,10 @@
     "typed": "<ol><li>Pw</li><li>T0w<hr />kNw</li></ol>"
   },
   "ol TR el2 Divider": {
-    "write": "<ol><li>Pw</li></ol><hr /><ol><li>T0w<hr /></li><li>Nw</li></ol>",
+    "write": "<ol><li>Pw</li><li>T0w<hr /></li></ol><hr /><ol><li>Nw</li></ol>",
     "calls": 1,
-    "caret": "text:T0w@0",
-    "typed": "<ol><li>Pw</li></ol><hr /><ol><li>kT0w<hr /></li><li>Nw</li></ol>"
+    "caret": "text:Nw@0",
+    "typed": "<ol><li>Pw</li><li>T0w<hr /></li></ol><hr /><ol><li>kNw</li></ol>"
   },
   "ol TR el2 Enter": {
     "write": "<ol><li>Pw</li><li>T0w<hr /></li><li></li><li>Nw</li></ol>",

@@ -162,8 +162,9 @@ describe("Divider (V1, A1, A2, 15.8, 5.8)", () => {
       stored: LI(`${QUOTE("Q0w")}T1w`),
       place: at("T1w"),
       action: divider,
-      write: `<ul><li>Pw</li></ul><hr /><ul><li>${QUOTE("Q0w")}T1w</li><li>Nw</li></ul>`,
-      source: "from M25d; check V1",
+      write: `<ul><li>Pw</li><li>${QUOTE("Q0w")}T1w</li></ul><hr /><ul><li>Nw</li></ul>`,
+      source:
+        "T2 (R2, Task 6): the end of an item's last text splits after the item",
     },
     {
       name: "V1: the root quote",
@@ -260,8 +261,8 @@ describe("Divider (V1, A1, A2, 15.8, 5.8)", () => {
       place: then(range("H1w", 0, "H1w", 3), backspace),
       action: divider,
       write:
-        "<ul><li>Pw</li><li>T0w</li></ul><hr /><ul><li></li><li>Nw</li></ul>",
-      source: "from M6a; spec 5.8",
+        "<ul><li>Pw</li><li>T0w<h3></h3></li></ul><hr /><ul><li>Nw</li></ul>",
+      source: "U5 (R2, Task 6): the empty heading stays, the rule after it",
     },
     {
       name: "Divider in an empty quote of a lined item",
@@ -269,8 +270,8 @@ describe("Divider (V1, A1, A2, 15.8, 5.8)", () => {
       place: then(range("Q1w", 0, "Q1w", 3), backspace),
       action: divider,
       write:
-        "<ul><li>Pw</li><li>T0w</li></ul><hr /><ul><li></li><li>Nw</li></ul>",
-      source: "from M6b (ruled carry); spec 5.7, 5.8",
+        "<ul><li>Pw</li><li>T0w<blockquote></blockquote></li></ul><hr /><ul><li>Nw</li></ul>",
+      source: "U5 (R2, Task 6): the empty quote stays, the rule after it",
     },
   ]);
 });
@@ -1278,12 +1279,75 @@ describe("Divider at every caret of a block in a lined item (check 5, the histor
   }
 });
 
-describe("A3 and A4: Divider in a nested item and over a range keep the head's write (base-divider-a3a4)", () => {
+// R2, Task 6 (T2): Divider in a nested item of a lined item splits up to
+// the root at the caret with no empty list or item left; the head's write
+// (the fixture) stays for A4's ranges only
+const A3_WRITES: Record<string, { write: string; caret: string }> = {
+  "A3 QL L1w@0": {
+    write: `<ul><li>Pw</li><li>${QUOTE("Q0w")}</li></ul><hr /><ul><li><ul><li>L1w</li></ul></li><li>Nw</li></ul>`,
+    caret: "text:L1w@0",
+  },
+  "A3 QL L1w@end": {
+    write: `<ul><li>Pw</li><li>${QUOTE("Q0w")}<ul><li>L1w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>`,
+    caret: "text:Nw@0",
+  },
+  "A3 HL L1w@0": {
+    write:
+      "<ul><li>Pw</li><li><h3>H0w</h3></li></ul><hr /><ul><li><ul><li>L1w</li></ul></li><li>Nw</li></ul>",
+    caret: "text:L1w@0",
+  },
+  "A3 HL L1w@end": {
+    write:
+      "<ul><li>Pw</li><li><h3>H0w</h3><ul><li>L1w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+  },
+  "A3 CL L1w@0": {
+    write:
+      "<ul><li>Pw</li><li><pre><code>C0w</code></pre></li></ul><hr /><ul><li><ul><li>L1w</li></ul></li><li>Nw</li></ul>",
+    caret: "text:L1w@0",
+  },
+  "A3 CL L1w@end": {
+    write:
+      "<ul><li>Pw</li><li><pre><code>C0w</code></pre><ul><li>L1w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+  },
+  "A3 TQL L2w@0": {
+    write: `<ul><li>Pw</li><li>T0w${QUOTE("Q1w")}</li></ul><hr /><ul><li><ul><li>L2w</li></ul></li><li>Nw</li></ul>`,
+    caret: "text:L2w@0",
+  },
+  "A3 TQL L2w@end": {
+    write: `<ul><li>Pw</li><li>T0w${QUOTE("Q1w")}<ul><li>L2w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>`,
+    caret: "text:Nw@0",
+  },
+};
+
+describe("A3 (R2, T2): Divider in a nested item of a lined item splits up to the root", () => {
+  for (const cell of dividerA3A4Cells().filter((one) =>
+    one.id.startsWith("A3")
+  )) {
+    test(`${cell.id}: no empty list or item is left`, async () => {
+      const expected = A3_WRITES[cell.id];
+      expect(expected, "the cell's write").toBeDefined();
+      await expectEdit({
+        stored: cell.stored,
+        place: cell.place,
+        action: cell.action,
+        write: expected.write,
+        caret: expected.caret,
+        source: "T2 (R2, Task 6): Divider in a nested item",
+      });
+    });
+  }
+});
+
+describe("A4: Divider over a range keeps the head's write (base-divider-a3a4)", () => {
   const base = dividerA3A4Json as Record<
     string,
     { write: string | null; calls: number; caret: string; typed: string }
   >;
-  for (const cell of dividerA3A4Cells()) {
+  for (const cell of dividerA3A4Cells().filter((one) =>
+    one.id.startsWith("A4")
+  )) {
     test(`${cell.id}: equals its fixture cell`, async () => {
       const fixture = base[cell.id];
       expect(fixture, "the fixture cell").toBeDefined();

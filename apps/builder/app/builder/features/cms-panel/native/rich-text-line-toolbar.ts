@@ -24,10 +24,7 @@ import {
   isLinedContainer,
 } from "./rich-text-line-node";
 import { $unwrapLines } from "./rich-text-line-normalise";
-import {
-  $inlineEdgeOf,
-  $paragraphAtCaretWithNoTextPlace,
-} from "./rich-text-line-points";
+import { $paragraphAtCaretWithNoTextPlace } from "./rich-text-line-points";
 import { RICH_TEXT_MAX_DEPTH } from "./rich-text-nodes";
 
 export type BlockType = "paragraph" | "h2" | "h3" | "h4" | "quote" | "code";
@@ -278,17 +275,32 @@ export const $unwrapListLinesAtCaret = (): void => {
 };
 
 /**
- * Divider (15.8): the unwrap, round 9's move from a
- * link's end, and the rule's place at the caret. The removal mark runs
- * before it on the same command.
+ * Divider (T2, F6; 15.8, U4, U5, U6): the rule's place at a collapsed caret.
+ * The split goes up to the root at the caret and the rule stands at the
+ * root between the halves; a half that would hold nothing is not made, so
+ * no empty list, item, quote, heading or paragraph copy is left. The edge
+ * of a block is its content's edge at any inline depth (a link's end is
+ * its block's end).
+ *
+ * - A root paragraph's end keeps the head's write: the rule, then an empty
+ *   paragraph with the caret in it.
+ * - An empty block (a paragraph, item, heading, a quote's paragraph, a
+ *   caret line) stays where it is and the rule goes directly after it
+ *   (U5).
+ * - Where nothing follows the rule, an empty paragraph follows it with the
+ *   caret in it (U4); otherwise the caret is at the start of what follows.
+ * - An ordered list split by the rule counts from 1 again: no start value
+ *   is stored (U6).
+ *
+ * The removal mark runs before it on the same command.
  */
 export const $divider = (): boolean => {
   // U1: at a caret beside a rule or figure with no text place on its side,
-  // Divider acts in a new paragraph made there
-  $paragraphAtCaretWithNoTextPlace();
+  // Divider acts in a new paragraph made there, with the head's write in it
+  if ($paragraphAtCaretWithNoTextPlace()) {
+    return false;
+  }
   const selection = $getSelection();
-  // Divider in a line splits as at the head: the container's
-  // lines give way to their text for this update
   // Divider over a range keeps the head's write: the lines of the
   // containers its ends stand in give way for this update (A4)
   if ($isRangeSelection(selection) && selection.isCollapsed() === false) {
@@ -301,110 +313,88 @@ export const $divider = (): boolean => {
     }
     return false;
   }
-  if ($isRangeSelection(selection)) {
-    const line = $findMatchingParent(
-      selection.anchor.getNode(),
-      $isCmsLineNode
-    );
-    const container = line?.getParent() ?? null;
-    if (line !== null && container !== null) {
-      $unwrapLines(container.getChildren());
-      // a caret at the end of a link's text stands after the link,
-      // as a text end does in V1
-      const range = $getSelection();
-      if ($isRangeSelection(range) && range.isCollapsed()) {
-        const link = $inlineEdgeOf(range.anchor, false);
-        const parent = link?.getParent() ?? null;
-        if (link !== null && parent !== null) {
-          const at = link.getIndexWithinParent() + 1;
-          range.anchor.set(parent.getKey(), at, "element");
-          range.focus.set(parent.getKey(), at, "element");
-        }
-      }
-    } else {
-      // any caret in a quote, heading or code block of a lined
-      // list item: the split goes up to the root at the caret, and
-      // nothing empty is left; at the block's edge the rule goes
-      // directly before or after it, at the item's edge before or
-      // after the item (A1, A2), and between a quote's paragraphs
-      // the quote splits there (15.8)
-      const range = $getSelection();
-      let child: LexicalNode | null =
-        $isRangeSelection(range) && range.isCollapsed()
-          ? range.anchor.getNode()
-          : null;
-      while (child !== null && isLinedContainer(child.getParent()) === false) {
-        child = child.getParent();
-      }
-      const item = child?.getParent() ?? null;
-      if (
-        $isRangeSelection(range) &&
-        child !== null &&
-        $isListItemNode(item) &&
-        ["quote", "heading", "code"].includes(child.getType())
-      ) {
-        const rule = $createHorizontalRuleNode();
-        const point = range.anchor;
-        let node: ElementNode;
-        let offset: number;
-        const at = point.getNode();
-        if (point.type === "text") {
-          const parentOfText = at.getParentOrThrow();
-          if (point.offset === 0) {
-            offset = at.getIndexWithinParent();
-          } else if (point.offset >= at.getTextContentSize()) {
-            offset = at.getIndexWithinParent() + 1;
-          } else {
-            const [left] = (
-              $isTextNode(at) ? at.splitText(point.offset) : [at]
-            ) as LexicalNode[];
-            offset = left.getIndexWithinParent() + 1;
-          }
-          node = parentOfText;
-        } else {
-          node = at as ElementNode;
-          offset = point.offset;
-        }
-        // climb while the point is at a container's edge; where it
-        // stands inside one, Lexical's split takes it up to the root
-        for (;;) {
-          const parent = node.getParent();
-          if (parent === null || $isRootOrShadowRoot(parent)) {
-            break;
-          }
-          if (offset === 0) {
-            offset = node.getIndexWithinParent();
-          } else if (offset >= node.getChildrenSize()) {
-            offset = node.getIndexWithinParent() + 1;
-          } else {
-            break;
-          }
-          node = parent;
-        }
-        const parent = node.getParent();
-        if (parent !== null && $isRootOrShadowRoot(parent) && offset === 0) {
-          node.insertBefore(rule);
-        } else if (
-          parent !== null &&
-          $isRootOrShadowRoot(parent) &&
-          offset >= node.getChildrenSize()
-        ) {
-          node.insertAfter(rule);
-        } else {
-          const [, right] = $splitNode(node, offset);
-          right.insertBefore(rule);
-        }
-        const next = rule.getNextSibling();
-        if (next !== null) {
-          next.selectStart();
-        } else {
-          const paragraph = $createParagraphNode();
-          rule.insertAfter(paragraph);
-          paragraph.select();
-        }
-        return true;
-      }
-    }
+  if ($isRangeSelection(selection) === false) {
+    return false;
   }
-  return false;
+  // a caret in a line: the container's lines give way to their text for
+  // this update, and the line rules wrap what stays mixed again
+  const line = $isCmsLineNode(selection.anchor.getNode())
+    ? selection.anchor.getNode()
+    : $findMatchingParent(selection.anchor.getNode(), $isCmsLineNode);
+  const container = line?.getParent() ?? null;
+  if (line !== null && container !== null) {
+    $unwrapLines(container.getChildren());
+  }
+  const range = $getSelection();
+  if ($isRangeSelection(range) === false || range.isCollapsed() === false) {
+    return false;
+  }
+  const point = range.anchor;
+  const at = point.getNode();
+  let node: ElementNode;
+  let offset: number;
+  if (point.type === "text") {
+    node = at.getParentOrThrow();
+    if (point.offset === 0) {
+      offset = at.getIndexWithinParent();
+    } else if (point.offset >= at.getTextContentSize()) {
+      offset = at.getIndexWithinParent() + 1;
+    } else {
+      const [left] = (
+        $isTextNode(at) ? at.splitText(point.offset) : [at]
+      ) as LexicalNode[];
+      offset = left.getIndexWithinParent() + 1;
+    }
+  } else if ($isElementNode(at)) {
+    node = at;
+    offset = point.offset;
+  } else {
+    return false;
+  }
+  // U5: an empty block stays, the rule directly after it
+  if (node.getChildrenSize() === 0 && $isRootOrShadowRoot(node) === false) {
+    offset = node.getIndexWithinParent() + 1;
+    node = node.getParentOrThrow();
+  }
+  // climb while the caret is at a node's edge; where it stands inside
+  // one, the split takes it up to the root
+  let rootParagraphEnd = false;
+  while ($isRootOrShadowRoot(node) === false) {
+    const parent: ElementNode = node.getParentOrThrow();
+    if (offset === 0) {
+      offset = node.getIndexWithinParent();
+    } else if (offset >= node.getChildrenSize()) {
+      rootParagraphEnd = $isParagraphNode(node) && $isRootOrShadowRoot(parent);
+      offset = node.getIndexWithinParent() + 1;
+    } else {
+      break;
+    }
+    node = parent;
+  }
+  const rule = $createHorizontalRuleNode();
+  if ($isRootOrShadowRoot(node)) {
+    const before = node.getChildAtIndex(offset);
+    if (before === null) {
+      node.append(rule);
+    } else {
+      before.insertBefore(rule);
+    }
+  } else {
+    const [, right] = $splitNode(node, offset);
+    right.insertBefore(rule);
+  }
+  const next = rule.getNextSibling();
+  if (rootParagraphEnd || next === null) {
+    const paragraph = $createParagraphNode();
+    rule.insertAfter(paragraph);
+    paragraph.select();
+  } else if ($isElementNode(next)) {
+    next.selectStart();
+  } else {
+    // a rule or a figure follows: the caret stands on the root directly
+    // after the new rule, where the edge-caret rule places it
+    const index = rule.getIndexWithinParent() + 1;
+    rule.getParentOrThrow().select(index, index);
+  }
+  return true;
 };

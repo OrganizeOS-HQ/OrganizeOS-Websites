@@ -234,10 +234,10 @@
     "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />kNw</li></ul>"
   },
   "image in QI for real Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>Q0w</p></blockquote><img /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "text:Q0w@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>kQ0w</p></blockquote><img /></li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "image in QI for real Enter": {
     "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li><li></li><li>Nw</li></ul>",
@@ -618,10 +618,10 @@
     "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img />kNw</li></ul>"
   },
   "image in TQI for real Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "text:T0w@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>kT0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "image in TQI for real Enter": {
     "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li><li></li><li>Nw</li></ul>",

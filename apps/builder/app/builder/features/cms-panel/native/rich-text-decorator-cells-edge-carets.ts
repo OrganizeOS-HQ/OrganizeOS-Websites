@@ -175,7 +175,9 @@ export type EdgeCommand =
 /**
  * A cell at an edge point: the write (null: none), the caret after when
  * the cell pins it, and what gives the literal: "moved caret" (`<base>`'s
- * result at the caret Task 5 moves the point to), "control" (`<base>`
+ * result at the caret Task 5 moves the point to), "T2 at the moved caret"
+ * (Task 6's Divider at that caret: the oracle's clause (2) under R2's
+ * rules), "control" (`<base>`
  * already gives it at this route), "U1", "U8", or "no rule names it"
  * (`<base>`'s write kept; a control where `<base>`'s caret is kept too).
  */
@@ -185,6 +187,7 @@ export type EdgeCell = {
   caret?: string;
   by:
     | "moved caret"
+    | "T2 at the moved caret"
     | "control"
     | "control, no rule names it"
     | "U1"
@@ -264,10 +267,9 @@ export const QUOTE_ROUTE: EdgeCell[] = [
   },
   {
     command: "Divider",
-    write:
-      "<blockquote></blockquote><hr /><blockquote><p>Q0w</p></blockquote><hr /><p>T2w</p>",
-    caret: "text:Q0w@0",
-    by: "moved caret",
+    write: "<blockquote><p>Q0w</p></blockquote><hr /><hr /><p>T2w</p>",
+    caret: "element:root@2",
+    by: "T2 at the moved caret",
   },
   {
     command: "Image",
@@ -348,9 +350,9 @@ export const LIST_ROUTE: EdgeCell[] = [
   },
   {
     command: "Divider",
-    write: "<ul></ul><hr /><ul><li>Pw</li></ul><hr /><p>T2w</p>",
-    caret: "text:Pw@0",
-    by: "moved caret",
+    write: "<ul><li>Pw</li></ul><hr /><hr /><p>T2w</p>",
+    caret: "element:root@2",
+    by: "T2 at the moved caret",
   },
   {
     command: "Image",
@@ -436,9 +438,9 @@ export const RTL_ROUTE: EdgeCell[] = [
   },
   {
     command: "Divider",
-    write: "<h3>אבג</h3><hr /><h3></h3><hr /><h3>T2w</h3>",
-    caret: "element:heading@0",
-    by: "moved caret",
+    write: "<h3>אבג</h3><hr /><hr /><h3>T2w</h3>",
+    caret: "element:root@2",
+    by: "T2 at the moved caret",
   },
   {
     command: "Image",
