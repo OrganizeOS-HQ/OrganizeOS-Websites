@@ -1473,6 +1473,17 @@ describe("T83: the page composing with no composition key holds the read-back", 
         await at(word, 1)();
         await select();
         expect(caretKey(), name).toBe("node:horizontalrule");
+        // the page's caret at the field's start, where the browser places
+        // it for a composition when the page has none, set before the press:
+        // its selection change runs with no mark pending and the rule stays
+        // node-selected. The composition then finds the caret in place and
+        // makes no selection change of its own before it starts
+        const start = editable()!.querySelector("span")!.firstChild!;
+        await act(async () => {
+          window.getSelection()!.collapse(start, 0);
+        });
+        await settle();
+        expect(caretKey(), name).toBe("node:horizontalrule");
         // the press's mark, pending: a pointerdown with no selection change
         // after it (the selecting step's own press used up its mark)
         const nw = [...editable()!.querySelectorAll("span")].find(
@@ -1491,6 +1502,11 @@ describe("T83: the page composing with no composition key holds the read-back", 
         });
         await settle();
         expect(caretKey(), name).toBe("node:horizontalrule");
+        const caret = window.getSelection()!;
+        expect(
+          [caret.isCollapsed, caret.anchorNode === start, caret.anchorOffset],
+          "the page's caret at the field's start"
+        ).toEqual([true, true, 0]);
         // the mark used up at the composition's second update
         let updates = 0;
         const reported: boolean[] = [];
