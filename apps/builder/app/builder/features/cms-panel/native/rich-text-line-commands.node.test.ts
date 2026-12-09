@@ -110,6 +110,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         priority: "CRITICAL",
         handlers: [
           "field.selectionIntoAdjacentBlocks",
+          "nodeSelection.pasteOfNothing",
           "field.caretBesideSelectedImage",
           "removal.mark",
           "nodeSelection.paste",

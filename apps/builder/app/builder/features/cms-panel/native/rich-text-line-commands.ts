@@ -54,6 +54,7 @@ import {
   $deleteWithNoKey,
   $headPathOnRemove,
   $nodeSelectionPaste,
+  $nodeSelectionPasteOfNothing,
   $pressOnSelectedRule,
   $typeIntoLine,
 } from "./rich-text-line-node-selection";
@@ -96,6 +97,7 @@ export const LINE_HANDLER_IDS = [
   "enter.rangeWithBreak", // Enter or Shift+Enter over any range (16.8, T11.4): the removal, then the key at the caret it leaves; a range from a line into a block is E1's join, `$removeRangeWithBreak` (451f20f04 2902-2913); returns false so the key runs at the caret
   "nodeSelection.typeIntoLine",
   "nodeSelection.paste",
+  "nodeSelection.pasteOfNothing", // R2 (D15, U1): a paste that inserts nothing over a figure with no block on one side changes nothing
   "nodeSelection.headPath",
   "nodeSelection.pressOnSelectedRule", // R2 Task 5, U3: a press on a selected rule keeps it selected
   "toolbar.divider",
@@ -204,6 +206,7 @@ export const COMMAND_ORDER: ReadonlyArray<CommandOrderRow> = [
     priority: "CRITICAL",
     handlers: [
       "field.selectionIntoAdjacentBlocks",
+      "nodeSelection.pasteOfNothing",
       "field.caretBesideSelectedImage",
       "removal.mark",
       "nodeSelection.paste",
@@ -572,6 +575,8 @@ export const registerRichTextCommands = (
     "nodeSelection.typeIntoLine": (payload) => $typeIntoLine(payload),
     "nodeSelection.paste": (payload, command) =>
       $nodeSelectionPaste(command, payload),
+    "nodeSelection.pasteOfNothing": (payload) =>
+      $nodeSelectionPasteOfNothing(payload),
     "nodeSelection.headPath": (_payload, command) => $headPathOnRemove(command),
     "nodeSelection.pressOnSelectedRule": (payload) =>
       $pressOnSelectedRule(payload as MouseEvent),

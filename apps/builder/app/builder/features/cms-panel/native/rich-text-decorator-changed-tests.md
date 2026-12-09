@@ -89,3 +89,11 @@ Not a requirement's change: a change to how R2's own edge-caret test presses a r
 | `rich-text-decorator-cells-edge-carets.ts` (decorators, Task 5's) | `PRESS_CELLS` "lined RT", "U3: a second and a third press keep the rule selected, then Backspace ..." | caret `element:listitem@0` | unchanged, now `caretAfterThreePresses` (after the second press the page's selection stands at the item's start) | U3                                                                                             |
 
 No other press cell changed: every other cell gives its literal with the held press.
+
+## Task 10
+
+C15 in every container: with a rule selected outside a lined container, a plain-text paste writes what the same paste writes at the point directly after the rule, with the rule then taken out (T37.1); two lists beside the rule join (U7). Several rules: the point after the last selected in document order (U2), in a lined item too. A rule with no text place after it: the paste acts in a new paragraph made there and the rules stay (U1). An HTML paste with a rule selected among a quote's paragraphs runs at the twin caret and the rule then goes (U9). A paste that inserts nothing with a figure selected makes no paragraph (D15, U1). The tests are `rich-text-decorator-paste.test.tsx` with `rich-text-decorator-cells-paste.ts`.
+
+- `rich-text-line-commands.node.test.ts`, "the handler order is the one this plan states": `nodeSelection.pasteOfNothing` second in the `PASTE_COMMAND` row at `CRITICAL`, after `field.selectionIntoAdjacentBlocks` and before `field.caretBesideSelectedImage`. The plan's global constraint: a handler a task adds gets its place in `COMMAND_ORDER`.
+
+No other existing test, grid cell or snapshot changed: the lined cells of `rich-text-line-node-selection.test.tsx` and the paste-node grid's 213 cells are as they were.

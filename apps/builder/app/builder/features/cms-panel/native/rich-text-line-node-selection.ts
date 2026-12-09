@@ -1,5 +1,6 @@
 // Node selections in a lined container, their handlers, and the line code's root input listeners.
 import { $isHorizontalRuleNode } from "@lexical/react/LexicalHorizontalRuleNode";
+import { $isQuoteNode } from "@lexical/rich-text";
 import {
   $createNodeSelection,
   $createRangeSelection,
@@ -34,6 +35,8 @@ import { $unwrapLines } from "./rich-text-line-normalise";
 import { rememberCompositionStart } from "./rich-text-line-history";
 import {
   $notePasteHeldLine,
+  $paragraphAtCaretWithNoTextPlace,
+  $pointBesideNodeIntoText,
   $resolveLinedPoints,
 } from "./rich-text-line-points";
 import {
@@ -184,7 +187,97 @@ const $removeAfterPaste = (nodes: LexicalNode[]) => {
   }
 };
 
-/** A paste or drop over a node selection in a lined container (D15). */
+/** Whether a clipboard holds something a paste inserts (D15). */
+const insertsSomething = (data: DataTransfer | null) =>
+  data !== null &&
+  ["text/plain", "text/html", "application/x-lexical-editor"].some(
+    (format) => data.getData(format) !== ""
+  );
+
+/**
+ * D15, U1: a paste that inserts nothing (a clipboard of files only, or with
+ * no content) with a figure node-selected that has no block on one side
+ * changes nothing: no paragraph is made beside it and no undo step is
+ * added. True when it decided the paste.
+ */
+export const $nodeSelectionPasteOfNothing = (payload: unknown): boolean => {
+  const selection = $getSelection();
+  if (
+    $isNodeSelection(selection) === false ||
+    objectKlassEquals(payload, ClipboardEvent) === false
+  ) {
+    return false;
+  }
+  const event = payload as ClipboardEvent;
+  if (insertsSomething(event.clipboardData)) {
+    return false;
+  }
+  const nodes = selection.getNodes();
+  const figure = nodes.length === 1 ? nodes[0] : null;
+  if (
+    isBlockDecorator(figure) === false ||
+    $isHorizontalRuleNode(figure) ||
+    ($isElementNode(figure.getPreviousSibling()) &&
+      $isElementNode(figure.getNextSibling()))
+  ) {
+    return false;
+  }
+  event.preventDefault();
+  return true;
+};
+
+/**
+ * C15, U1, U2 (R2): rules node-selected outside a lined container. The
+ * caret goes directly after the last selected rule in document order (the
+ * twin caret): the start of the text place that follows it, or, where none
+ * follows (nothing, or another rule or a figure), a new paragraph made
+ * there, the rules staying (U1). True when the rules go once the paste is
+ * in, false when they stay, null (the selection unchanged) for a selection
+ * this does not cover.
+ */
+const $caretAfterSelectedRules = (nodes: LexicalNode[]): boolean | null => {
+  const selection = $getSelection();
+  if (nodes.length === 0 || nodes.every($isHorizontalRuleNode) === false) {
+    return null;
+  }
+  const last = nodes.reduce((found, node) =>
+    found.isBefore(node) ? node : found
+  );
+  // a lined container's own caret is `$nodeSelectionIntoLine`'s
+  const parent: LexicalNode | null = last.getParent();
+  if (parent === null || isLinedContainer(parent)) {
+    return null;
+  }
+  const index = last.getIndexWithinParent() + 1;
+  const range = $createRangeSelection();
+  range.anchor.set(parent.getKey(), index, "element");
+  range.focus.set(parent.getKey(), index, "element");
+  $setSelection(range);
+  if ($paragraphAtCaretWithNoTextPlace()) {
+    return false;
+  }
+  if ($pointBesideNodeIntoText(range.anchor) === false) {
+    $setSelection(selection);
+    return null;
+  }
+  range.focus.set(range.anchor.key, range.anchor.offset, range.anchor.type);
+  return true;
+};
+
+/**
+ * T95.3: the field's own paste path runs at the caret now set, every paste
+ * rule with it; the selected nodes go after Lexical's insert, in an update
+ * queued behind it in the same commit.
+ */
+const $pasteHereThenRemove = (event: ClipboardEvent, nodes: LexicalNode[]) => {
+  const editor = $getEditor();
+  event.preventDefault();
+  $mark(PASTE_OVER_NODE_MARK);
+  editor.dispatchCommand(PASTE_COMMAND, event);
+  editor.update(() => $removeAfterPaste(nodes));
+};
+
+/** A paste or drop over a node selection (D15, C15). */
 export const $nodeSelectionPaste = (
   command: LexicalCommand<unknown>,
   payload: unknown
@@ -216,18 +309,22 @@ export const $nodeSelectionPaste = (
     ) {
       $nodeSelectionIntoLine(false, true);
       if ($isRangeSelection($getSelection())) {
-        const event = payload as ClipboardEvent;
-        const editor = $getEditor();
-        event.preventDefault();
-        $mark(PASTE_OVER_NODE_MARK);
-        // the field's own paste path runs at that caret, every paste rule
-        // with it (T95.3)
-        editor.dispatchCommand(PASTE_COMMAND, event);
-        // Lexical's own insert is queued in this update: the nodes go
-        // after it, in an update queued behind it
-        editor.update(() => $removeAfterPaste(nodes));
+        $pasteHereThenRemove(payload as ClipboardEvent, nodes);
         return true;
       }
+    }
+    // U9 (T37.1): rules between, before or after a quote's paragraphs: the
+    // paste runs at the caret directly after the last selected rule (a new
+    // paragraph there where no text place follows, U1), and the selected
+    // rules then go
+    const quote = nodes.at(-1)?.getParent() ?? null;
+    if (
+      $isQuoteNode(quote) &&
+      isLinedContainer(quote) === false &&
+      $caretAfterSelectedRules(nodes) !== null
+    ) {
+      $pasteHereThenRemove(payload as ClipboardEvent, nodes);
+      return true;
     }
   }
   if (isRich && $headPathOverNodeSelection()) {
@@ -239,6 +336,33 @@ export const $nodeSelectionPaste = (
     data !== null &&
     data.getData("text/plain") !== ""
   ) {
+    // C15 in every container: outside a lined container the paste runs at
+    // the caret directly after the last selected rule, which then goes; with
+    // no text place after it, in a new paragraph made there, and the rules
+    // stay (U1, U2)
+    if (isRich === false && $isNodeSelection(selection)) {
+      const nodes = selection.getNodes();
+      const replace = $caretAfterSelectedRules(nodes);
+      if (replace !== null) {
+        if (replace) {
+          for (const node of nodes) {
+            node.remove();
+          }
+        }
+        return false;
+      }
+      // U2: in a lined container too, the point after the last selected
+      // node in document order, whatever order they were selected in
+      if (nodes.length > 1) {
+        const ordered = $createNodeSelection();
+        for (const node of [...nodes].sort((a, b) =>
+          a.isBefore(b) ? -1 : 1
+        )) {
+          ordered.add(node.getKey());
+        }
+        $setSelection(ordered);
+      }
+    }
     $nodeSelectionIntoLine(true, false);
   }
   return false;
