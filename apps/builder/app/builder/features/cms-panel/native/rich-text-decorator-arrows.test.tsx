@@ -71,8 +71,14 @@ describe("K8: an arrow onto a rule, then the same key or the other key", () => {
   for (const container of ARROW_CONTAINERS) {
     for (const sides of SIDES) {
       const stored = container.html(sides.before, sides.after);
-      const control = isStepControl(container, sides) ? "control: " : "";
       for (const approach of approaches(sides.before, sides.after)) {
+        const control = isStepControl(
+          container,
+          sides,
+          approach.name.endsWith("'s end")
+        )
+          ? "control: "
+          : "";
         for (const [label, next, caret] of [
           ["the same key continues", approach.key, approach.again],
           ["the other key reverses", other(approach.key), approach.opposite],

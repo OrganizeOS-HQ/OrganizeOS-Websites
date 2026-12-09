@@ -23,6 +23,7 @@ import {
   ARROW_CONTAINERS,
   isRtl,
   LINK_CELLS,
+  NO_WAIT_CONTROLS,
   SIDES,
 } from "./rich-text-decorator-cells-arrows";
 
@@ -98,7 +99,9 @@ describe("K8: with no wait between the keys, 20 of 20", () => {
         ["the same key", approach.key, approach.again],
         ["the other key", other(approach.key), approach.opposite],
       ] as const) {
-        test(`${container.name}, ${sides.dir}, ${approach.name}, then ${label}`, async () => {
+        const walk = `${sides.dir}, ${approach.name}, then ${label}`;
+        const control = NO_WAIT_CONTROLS.has(walk) ? "control: " : "";
+        test(`${control}${container.name}, ${walk}`, async () => {
           const ends: string[] = [];
           for (let run = 0; run < 20; run += 1) {
             await mount(container.html(sides.before, sides.after));

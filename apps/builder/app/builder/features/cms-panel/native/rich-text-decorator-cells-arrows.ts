@@ -61,15 +61,37 @@ export const ARROW_CONTAINERS: ArrowContainer[] = [
 ];
 
 /**
- * Cells `<base>` already meets (Task 2's fixture): an arrow from a text's
- * edge onto the rule, then the same key or the other key, in content of one
- * direction in a lined container (T29.2), and in left-to-right ordinary
- * content where the rule stands beside a paragraph, a heading or a quote's
- * paragraph (the head's own step).
+ * Cells `<base>` already meets (Task 2's fixture, and these tests run
+ * against `<base>`'s code): an arrow from a text's edge onto the rule, then
+ * the same key or the other key, in content of one direction in a lined
+ * container (T29.2); and, where the rule stands beside a paragraph, a
+ * heading, a quote's paragraph or a line, from left-to-right text, also
+ * when the text on the other side is right to left (there the key's motion
+ * is Lexical's own rule for a node selection: ArrowLeft to the previous
+ * place, ArrowRight to the next).
  */
-export const isStepControl = (container: ArrowContainer, sides: Sides) =>
+export const isStepControl = (
+  container: ArrowContainer,
+  sides: Sides,
+  fromBefore: boolean
+) =>
   (container.lined && (sides.dir === "ltr" || sides.dir === "rtl")) ||
-  (sides.dir === "ltr" && container.name !== "beside lists");
+  (container.name !== "beside lists" &&
+    (sides.dir === "ltr" ||
+      (sides.dir === "ltr then rtl" && fromBefore) ||
+      (sides.dir === "rtl then ltr" && fromBefore === false)));
+
+/**
+ * The no-wait walks `<base>` already meets (these tests run against
+ * `<base>`'s code), by direction, start and key.
+ */
+export const NO_WAIT_CONTROLS = new Set([
+  "ltr then rtl, from T0w's end, then the same key",
+  "ltr then rtl, from T0w's end, then the other key",
+  "ltr then rtl, from דהו's start, then the other key",
+  "rtl then ltr, from T2w's start, then the same key",
+  "rtl then ltr, from T2w's start, then the other key",
+]);
 
 /** Check 3: a link at a block's edge beside a root rule. */
 const A = (text: string) => `<a href="https://example.org/a">${text}</a>`;
@@ -259,7 +281,7 @@ export const TYPING_CELLS: TypingCell[] = [
     select: { by: "press" },
     letter: "<ul><li>Aw<ul><li>T0w<hr />kT2w</li></ul></li></ul>",
     caret: "text:kT2w@1",
-    control: { letter: true, composition: true },
+    control: { letter: true },
   },
 ];
 
