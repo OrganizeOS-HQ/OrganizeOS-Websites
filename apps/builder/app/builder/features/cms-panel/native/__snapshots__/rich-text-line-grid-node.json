@@ -12,16 +12,16 @@
     "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />k</li><li>Nw</li></ul>"
   },
   "image in QI by code Bulleted list": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />k</li><li>Nw</li></ul>"
+    "write": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><img /></p><p>Nw</p>",
+    "calls": 1,
+    "caret": "element:paragraph@1",
+    "typed": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><img />k</p><p>Nw</p>"
   },
   "image in QI by code Code": {
     "write": null,
     "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "caret": "element:listitem@2",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />k</li><li>Nw</li></ul>"
   },
   "image in QI by code Ctrl+Backspace": {
     "write": null,
@@ -42,10 +42,10 @@
     "typed": "<ul><li>Pw</li><li><blockquote><p>Q0wk</p></blockquote></li><li>Nw</li></ul>"
   },
   "image in QI by code Divider": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />k</li><li>Nw</li></ul>"
+    "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "image in QI by code Enter": {
     "write": null,
@@ -54,16 +54,16 @@
     "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li><li>Nw</li></ul>"
   },
   "image in QI by code Heading 2": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><h2><img /></h2></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:heading@1",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><h2><img />k</h2></li><li>Nw</li></ul>"
   },
   "image in QI by code Image": {
-    "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li><li>Nw</li></ul><p><img /></p>",
+    "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /><img /></li><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "node:cms-image",
-    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />k</li><li>Nw</li></ul><p><img /></p>"
+    "caret": "element:listitem@3",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /><img />k</li><li>Nw</li></ul>"
   },
   "image in QI by code Italic": {
     "write": null,
@@ -74,13 +74,13 @@
   "image in QI by code Link": {
     "write": null,
     "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "caret": "element:listitem@2",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />k</li><li>Nw</li></ul>"
   },
   "image in QI by code Numbered list": {
     "write": "<ol><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img /></li><li>Nw</li></ol>",
     "calls": 1,
-    "caret": "node:cms-image",
+    "caret": "element:listitem@2",
     "typed": "<ol><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><img />k</li><li>Nw</li></ol>"
   },
   "image in QI by code Paragraph": {
@@ -90,10 +90,10 @@
     "typed": ""
   },
   "image in QI by code Quote": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><blockquote><img /></blockquote></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:quote@1",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><blockquote><img />k</blockquote></li><li>Nw</li></ul>"
   },
   "image in QI by code Shift+Enter": {
     "write": null,
@@ -206,8 +206,8 @@
   "image in QI for real Bulleted list": {
     "write": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><img /></p><p>Nw</p>",
     "calls": 1,
-    "caret": "text:Pw@2",
-    "typed": "<p>Pwk</p><blockquote><p>Q0w</p></blockquote><p><img /></p><p>Nw</p>"
+    "caret": "element:paragraph@1",
+    "typed": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><img />k</p><p>Nw</p>"
   },
   "image in QI for real Code": {
     "write": null,
@@ -396,16 +396,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img />k</li><li>Nw</li></ul>"
   },
   "image in TQI by code Bulleted list": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img />k</li><li>Nw</li></ul>"
+    "write": "<p>Pw</p><p>T0w</p><blockquote><p>Q1w</p></blockquote><p>X2w<img /></p><p>Nw</p>",
+    "calls": 1,
+    "caret": "element:paragraph@2",
+    "typed": "<p>Pw</p><p>T0w</p><blockquote><p>Q1w</p></blockquote><p>X2w<img />k</p><p>Nw</p>"
   },
   "image in TQI by code Code": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote><pre><code>X2w</code></pre><img /></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:X2w@3",
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote><pre><code>X2wk</code></pre><img /></li><li>Nw</li></ul>"
   },
   "image in TQI by code Ctrl+Backspace": {
     "write": null,
@@ -426,10 +426,10 @@
     "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2wk</li><li>Nw</li></ul>"
   },
   "image in TQI by code Divider": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img />k</li><li>Nw</li></ul>"
+    "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "image in TQI by code Enter": {
     "write": null,
@@ -438,16 +438,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li><li>Nw</li></ul>"
   },
   "image in TQI by code Heading 2": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote><h2>X2w<img /></h2></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:heading@2",
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote><h2>X2w<img />k</h2></li><li>Nw</li></ul>"
   },
   "image in TQI by code Image": {
-    "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li><li>Nw</li></ul><p><img /></p>",
+    "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /><img /></li><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "node:cms-image",
-    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img />k</li><li>Nw</li></ul><p><img /></p>"
+    "caret": "element:listitem@5",
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /><img />k</li><li>Nw</li></ul>"
   },
   "image in TQI by code Italic": {
     "write": null,
@@ -458,13 +458,13 @@
   "image in TQI by code Link": {
     "write": null,
     "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "caret": "element:listitem@4",
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img />k</li><li>Nw</li></ul>"
   },
   "image in TQI by code Numbered list": {
     "write": "<ol><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img /></li><li>Nw</li></ol>",
     "calls": 1,
-    "caret": "node:cms-image",
+    "caret": "element:listitem@4",
     "typed": "<ol><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote>X2w<img />k</li><li>Nw</li></ol>"
   },
   "image in TQI by code Paragraph": {
@@ -474,10 +474,10 @@
     "typed": ""
   },
   "image in TQI by code Quote": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:cms-image",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote><blockquote>X2w<img /></blockquote></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:quote@2",
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote><blockquote>X2w<img />k</blockquote></li><li>Nw</li></ul>"
   },
   "image in TQI by code Shift+Enter": {
     "write": null,
@@ -590,8 +590,8 @@
   "image in TQI for real Bulleted list": {
     "write": "<p>Pw</p><p>T0w</p><blockquote><p>Q1w</p></blockquote><p>X2w<img /></p><p>Nw</p>",
     "calls": 1,
-    "caret": "element:paragraph@4",
-    "typed": "<p>kPw</p><p>T0w</p><blockquote><p>Q1w</p></blockquote><p>X2w<img /></p><p>Nw</p>"
+    "caret": "element:paragraph@2",
+    "typed": "<p>Pw</p><p>T0w</p><blockquote><p>Q1w</p></blockquote><p>X2w<img />k</p><p>Nw</p>"
   },
   "image in TQI for real Code": {
     "write": "<ul><li>Pw</li><li>T0w<blockquote><p>Q1w</p></blockquote><pre><code>X2w</code></pre><img /></li><li>Nw</li></ul>",
@@ -780,16 +780,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
   },
   "rule in TR by code Bulleted list": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
+    "write": "<p>Pw</p><p>T0w</p><hr /><p>Nw</p>",
+    "calls": 1,
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><p>T0w</p><hr /><p>kNw</p>"
   },
   "rule in TR by code Code": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><pre><code></code></pre></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:code@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><pre><code>k</code></pre></li><li>Nw</li></ul>"
   },
   "rule in TR by code Ctrl+Backspace": {
     "write": null,
@@ -810,10 +810,10 @@
     "typed": "<ul><li>Pw</li><li>T0wk</li><li>Nw</li></ul>"
   },
   "rule in TR by code Divider": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
+    "write": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "rule in TR by code Enter": {
     "write": null,
@@ -822,16 +822,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
   },
   "rule in TR by code Heading 2": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><h2></h2></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:heading@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><h2>k</h2></li><li>Nw</li></ul>"
   },
   "rule in TR by code Image": {
-    "write": "<ul><li>Pw</li><li>T0w<hr /></li><li>Nw</li></ul><p><img /></p>",
+    "write": "<ul><li>Pw</li><li>T0w<hr /><img /></li><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul><p><img /></p>"
+    "caret": "element:listitem@3",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><img />k</li><li>Nw</li></ul>"
   },
   "rule in TR by code Italic": {
     "write": null,
@@ -848,7 +848,7 @@
   "rule in TR by code Numbered list": {
     "write": "<ol><li>Pw</li><li>T0w<hr /></li><li>Nw</li></ol>",
     "calls": 1,
-    "caret": "node:horizontalrule",
+    "caret": "element:listitem@2",
     "typed": "<ol><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ol>"
   },
   "rule in TR by code Paragraph": {
@@ -858,10 +858,10 @@
     "typed": ""
   },
   "rule in TR by code Quote": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><blockquote></blockquote></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:quote@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><blockquote>k</blockquote></li><li>Nw</li></ul>"
   },
   "rule in TR by code Shift+Enter": {
     "write": null,
@@ -972,16 +972,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
   },
   "rule in TR for real Bulleted list": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
+    "write": "<p>Pw</p><p>T0w</p><hr /><p>Nw</p>",
+    "calls": 1,
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><p>T0w</p><hr /><p>kNw</p>"
   },
   "rule in TR for real Code": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><pre><code></code></pre></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:code@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><pre><code>k</code></pre></li><li>Nw</li></ul>"
   },
   "rule in TR for real Ctrl+Backspace": {
     "write": null,
@@ -1002,10 +1002,10 @@
     "typed": "<ul><li>Pw</li><li>T0wk</li><li>Nw</li></ul>"
   },
   "rule in TR for real Divider": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
+    "write": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "rule in TR for real Enter": {
     "write": null,
@@ -1014,16 +1014,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul>"
   },
   "rule in TR for real Heading 2": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><h2></h2></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:heading@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><h2>k</h2></li><li>Nw</li></ul>"
   },
   "rule in TR for real Image": {
-    "write": "<ul><li>Pw</li><li>T0w<hr /></li><li>Nw</li></ul><p><img /></p>",
+    "write": "<ul><li>Pw</li><li>T0w<hr /><img /></li><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ul><p><img /></p>"
+    "caret": "element:listitem@3",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><img />k</li><li>Nw</li></ul>"
   },
   "rule in TR for real Italic": {
     "write": null,
@@ -1040,7 +1040,7 @@
   "rule in TR for real Numbered list": {
     "write": "<ol><li>Pw</li><li>T0w<hr /></li><li>Nw</li></ol>",
     "calls": 1,
-    "caret": "node:horizontalrule",
+    "caret": "element:listitem@2",
     "typed": "<ol><li>Pw</li><li>T0w<hr />k</li><li>Nw</li></ol>"
   },
   "rule in TR for real Paragraph": {
@@ -1050,10 +1050,10 @@
     "typed": ""
   },
   "rule in TR for real Quote": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><blockquote></blockquote></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "element:quote@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><blockquote>k</blockquote></li><li>Nw</li></ul>"
   },
   "rule in TR for real Shift+Enter": {
     "write": null,
@@ -1164,16 +1164,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT by code Bulleted list": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
+    "write": "<p>Pw</p><p>T0w</p><hr /><p>T2w</p><p>Nw</p>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<p>Pw</p><p>T0w</p><hr /><p>kT2w</p><p>Nw</p>"
   },
   "rule in TRT by code Code": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><pre><code>T2w</code></pre></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><pre><code>kT2w</code></pre></li><li>Nw</li></ul>"
   },
   "rule in TRT by code Ctrl+Backspace": {
     "write": null,
@@ -1194,10 +1194,10 @@
     "typed": "<ul><li>Pw</li><li>T0wkT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT by code Divider": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
+    "write": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>T2w</li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT by code Enter": {
     "write": null,
@@ -1206,16 +1206,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT by code Heading 2": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><h2>T2w</h2></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><h2>kT2w</h2></li><li>Nw</li></ul>"
   },
   "rule in TRT by code Image": {
-    "write": "<ul><li>Pw</li><li>T0w<hr />T2w</li><li>Nw</li></ul><p><img /></p>",
+    "write": "<ul><li>Pw</li><li>T0w<hr /><img />T2w</li><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul><p><img /></p>"
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><img />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT by code Italic": {
     "write": null,
@@ -1224,15 +1224,15 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT by code Link": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><a>T2w</a></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr />k<a>T2w</a></li><li>Nw</li></ul>"
   },
   "rule in TRT by code Numbered list": {
     "write": "<ol><li>Pw</li><li>T0w<hr />T2w</li><li>Nw</li></ol>",
     "calls": 1,
-    "caret": "node:horizontalrule",
+    "caret": "text:T2w@0",
     "typed": "<ol><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ol>"
   },
   "rule in TRT by code Paragraph": {
@@ -1242,10 +1242,10 @@
     "typed": ""
   },
   "rule in TRT by code Quote": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><blockquote>T2w</blockquote></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><blockquote>kT2w</blockquote></li><li>Nw</li></ul>"
   },
   "rule in TRT by code Shift+Enter": {
     "write": null,
@@ -1356,16 +1356,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT for real Bulleted list": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
+    "write": "<p>Pw</p><p>T0w</p><hr /><p>T2w</p><p>Nw</p>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<p>Pw</p><p>T0w</p><hr /><p>kT2w</p><p>Nw</p>"
   },
   "rule in TRT for real Code": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><pre><code>T2w</code></pre></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><pre><code>kT2w</code></pre></li><li>Nw</li></ul>"
   },
   "rule in TRT for real Ctrl+Backspace": {
     "write": null,
@@ -1386,10 +1386,10 @@
     "typed": "<ul><li>Pw</li><li>T0wkT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT for real Divider": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
+    "write": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>T2w</li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT for real Enter": {
     "write": null,
@@ -1398,16 +1398,16 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT for real Heading 2": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><h2>T2w</h2></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><h2>kT2w</h2></li><li>Nw</li></ul>"
   },
   "rule in TRT for real Image": {
-    "write": "<ul><li>Pw</li><li>T0w<hr />T2w</li><li>Nw</li></ul><p><img /></p>",
+    "write": "<ul><li>Pw</li><li>T0w<hr /><img />T2w</li><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "node:horizontalrule",
-    "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul><p><img /></p>"
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><img />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT for real Italic": {
     "write": null,
@@ -1416,15 +1416,15 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
   },
   "rule in TRT for real Link": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><a>T2w</a></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr />k<a>T2w</a></li><li>Nw</li></ul>"
   },
   "rule in TRT for real Numbered list": {
     "write": "<ol><li>Pw</li><li>T0w<hr />T2w</li><li>Nw</li></ol>",
     "calls": 1,
-    "caret": "node:horizontalrule",
+    "caret": "text:T2w@0",
     "typed": "<ol><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ol>"
   },
   "rule in TRT for real Paragraph": {
@@ -1434,10 +1434,10 @@
     "typed": ""
   },
   "rule in TRT for real Quote": {
-    "write": null,
-    "calls": 0,
-    "caret": "node:horizontalrule",
-    "typed": ""
+    "write": "<ul><li>Pw</li><li>T0w<hr /><blockquote>T2w</blockquote></li><li>Nw</li></ul>",
+    "calls": 1,
+    "caret": "text:T2w@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /><blockquote>kT2w</blockquote></li><li>Nw</li></ul>"
   },
   "rule in TRT for real Shift+Enter": {
     "write": null,
