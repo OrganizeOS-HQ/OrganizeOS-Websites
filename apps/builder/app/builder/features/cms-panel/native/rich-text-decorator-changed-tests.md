@@ -173,3 +173,11 @@ Changes to a file that exists at `<base>` and are not a changed expectation:
 - `apps/builder/vitest.config.ts` (outside this directory): the projects the new decorator files run in; no test's expectation.
 
 Entries above whose test or cell does not exist at `<base>` (they record a change between R2 tasks, for the P records, not a change to a test of `<base>`): Task 6's `rich-text-decorator-cells-edge-carets.ts` row, the section on the held press, and Task 11's `rich-text-decorator-edge-carets.test.tsx` route row.
+
+## Divider in a quote that ends in a rule
+
+Divider at the caret after a quote's last rule (no text place, U1) or with that rule node-selected (its twin caret) made U1's paragraph after the rule and ran the head's write in it, which split the quote at that paragraph and moved it after the new rule: an empty quote copy, and in a list an empty item, was left (`...</ul><hr /><ul><li></li><li>Nw</li></ul>`, `...</blockquote><hr /><blockquote></blockquote><p>Nw</p>`). Where U1's paragraph is the last child of its quote, Divider now acts there as at a caret in a quote's empty last paragraph (T2, U5): `<blockquote><p>X1w</p><hr /><p></p></blockquote>`, then the rule after the split container, the caret at the start of what follows (U4's empty paragraph where nothing does). U1's paragraph with something after it in the quote, and on the root (O5), keeps the head's write.
+
+New cells, in `rich-text-decorator-divider.test.tsx` (decorators), "T2, U1, U5: Divider in a quote that ends in a rule": 12 that fail at `eabe6e7d3` (a quote in an item, by a click at the item's end and by the rule selected; a root quote, the rule selected and the caret after it by code; a heading or a code block before the rule; a quote in a quote; an ordered item, U6; the quote or its item last in the content, U4; a quote ending in two rules; a quote then text in a lined item) and 3 controls that pass there (the twin shapes with the empty paragraph stored, in an item and at the root; the first of two rules in a quote).
+
+No existing test or snapshot cell changed.

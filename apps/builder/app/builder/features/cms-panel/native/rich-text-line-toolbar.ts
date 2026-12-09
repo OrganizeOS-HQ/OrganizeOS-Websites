@@ -348,8 +348,20 @@ export const $unwrapListLinesAtCaret = (): void => {
 export const $divider = (): boolean => {
   // U1: at a caret beside a rule or figure with no text place on its side,
   // Divider acts in a new paragraph made there, with the head's write in it
+  // (O5). Where that paragraph is the last child of a quote, Divider acts
+  // as at a caret in a quote's empty last paragraph (T2, U5): the paragraph
+  // stays where it was made and the rule goes after it, so no empty quote,
+  // item or list copy is left
   if ($paragraphAtCaretWithNoTextPlace()) {
-    return false;
+    const made = $getSelection();
+    const paragraph = $isRangeSelection(made) ? made.anchor.getNode() : null;
+    if (
+      paragraph === null ||
+      paragraph.getNextSibling() !== null ||
+      $isRootOrShadowRoot(paragraph.getParent())
+    ) {
+      return false;
+    }
   }
   const selection = $getSelection();
   // Divider over a range keeps the head's write: the lines of the

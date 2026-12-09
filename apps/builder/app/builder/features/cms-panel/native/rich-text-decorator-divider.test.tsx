@@ -11,9 +11,12 @@ import { userEvent } from "@vitest/browser/context";
 import { $getRoot, $isElementNode, type LexicalNode } from "lexical";
 import {
   at,
+  beside,
   button,
   caretKey,
+  clickItemCorner,
   expectEdit,
+  nodeAfter,
   type Step,
   then,
 } from "./rich-text-line-test-kit";
@@ -976,6 +979,244 @@ describe("T2, F6: Divider splits up to the root at the caret", () => {
         write: one.write,
         caret: one.caret,
         fixedPoint: one.fixedPoint,
+        source: one.by,
+      });
+    });
+  }
+});
+
+// Divider in a quote whose last child is a rule: at the caret after the
+// rule (no text place, U1) or with the rule node-selected (its twin caret),
+// U1's paragraph is made after the rule in the quote and Divider acts there
+// as at a caret in a quote's empty last paragraph (T2, U5): the paragraph
+// stays, the rule goes after the split container, and no empty item, quote
+// or list copy is left. The twin shapes, with the empty paragraph stored,
+// are controls: the same write with no stored rule.
+type RuleEndCell = {
+  name: string;
+  stored: string;
+  place: [string, Step];
+  placed: string;
+  write: string;
+  caret: string;
+  typed: string;
+  by: "control" | "T2, U1, U5" | "T2, U1, U4" | "T2, U1, U5, U6";
+};
+
+const QX = (inner: string) => `<blockquote>${inner}</blockquote>`;
+const RX = (middle: string) => `<p>Pw</p>${middle}<p>Nw</p>`;
+const OLX = (middle: string) =>
+  `<ol><li>Pw</li><li>${middle}</li><li>Nw</li></ol>`;
+const ruleNode = (word: string): [string, Step] => [
+  `the rule selected by ArrowRight from ${word}`,
+  nodeAfter(word),
+];
+const afterRule = (which: { last?: boolean } = {}): [string, Step] => [
+  `the caret after the${which.last ? " last" : ""} rule by code`,
+  beside("horizontalrule", "after", which),
+];
+const itemEndClick = (item: number): [string, Step] => [
+  `a click at item ${item}'s end`,
+  clickItemCorner(item),
+];
+
+const RULE_END_CELLS: RuleEndCell[] = [
+  {
+    name: "a quote in an item",
+    stored: LI(QX("<p>X1w</p><hr>")),
+    place: itemEndClick(1),
+    placed: "element:quote@2",
+    write:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+    typed:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><ul><li>kNw</li></ul>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a quote in an item",
+    stored: LI(QX("<p>X1w</p><hr>")),
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+    typed:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><ul><li>kNw</li></ul>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a quote in an item, twin",
+    stored: LI(QX("<p>X1w</p><p></p>")),
+    place: empty("blockquote p", 1),
+    placed: "element:paragraph@0",
+    write:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><p></p></blockquote></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+    typed:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><p></p></blockquote></li></ul><hr /><ul><li>kNw</li></ul>",
+    by: "control",
+  },
+  {
+    name: "a root quote",
+    stored: RX(QX("<p>X1w</p><hr>")),
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p></p></blockquote><hr /><p>Nw</p>",
+    caret: "text:Nw@0",
+    typed:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p></p></blockquote><hr /><p>kNw</p>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a root quote",
+    stored: RX(QX("<p>X1w</p><hr>")),
+    place: afterRule(),
+    placed: "element:quote@2",
+    write:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p></p></blockquote><hr /><p>Nw</p>",
+    caret: "text:Nw@0",
+    typed:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p></p></blockquote><hr /><p>kNw</p>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a root quote, twin",
+    stored: RX(QX("<p>X1w</p><p></p>")),
+    place: empty("blockquote p", 1),
+    placed: "element:paragraph@0",
+    write: "<p>Pw</p><blockquote><p>X1w</p><p></p></blockquote><hr /><p>Nw</p>",
+    caret: "text:Nw@0",
+    typed:
+      "<p>Pw</p><blockquote><p>X1w</p><p></p></blockquote><hr /><p>kNw</p>",
+    by: "control",
+  },
+  {
+    name: "a heading first in a root quote",
+    stored: RX(QX("<h2>X1w</h2><hr>")),
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<p>Pw</p><blockquote><h2>X1w</h2><hr /><p></p></blockquote><hr /><p>Nw</p>",
+    caret: "text:Nw@0",
+    typed:
+      "<p>Pw</p><blockquote><h2>X1w</h2><hr /><p></p></blockquote><hr /><p>kNw</p>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a code block first in a quote in an item",
+    stored: LI(QX("<pre><code>X1w</code></pre><hr>")),
+    place: afterRule(),
+    placed: "element:quote@2",
+    write:
+      "<ul><li>Pw</li><li><blockquote><pre><code>X1w</code></pre><hr /><p></p></blockquote></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+    typed:
+      "<ul><li>Pw</li><li><blockquote><pre><code>X1w</code></pre><hr /><p></p></blockquote></li></ul><hr /><ul><li>kNw</li></ul>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a quote in a quote",
+    stored: RX(QX(QX("<p>X1w</p><hr>"))),
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<p>Pw</p><blockquote><blockquote><p>X1w</p><hr /><p></p></blockquote></blockquote><hr /><p>Nw</p>",
+    caret: "text:Nw@0",
+    typed:
+      "<p>Pw</p><blockquote><blockquote><p>X1w</p><hr /><p></p></blockquote></blockquote><hr /><p>kNw</p>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a quote in an ordered item",
+    stored: OLX(QX("<p>X1w</p><hr>")),
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<ol><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ol><hr /><ol><li>Nw</li></ol>",
+    caret: "text:Nw@0",
+    typed:
+      "<ol><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ol><hr /><ol><li>kNw</li></ol>",
+    by: "T2, U1, U5, U6",
+  },
+  {
+    name: "a quote, the content's last block",
+    stored: `<p>Pw</p>${QX("<p>X1w</p><hr>")}`,
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p></p></blockquote><hr /><p></p>",
+    caret: "element:paragraph@0",
+    typed:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p></p></blockquote><hr /><p>k</p>",
+    by: "T2, U1, U4",
+  },
+  {
+    name: "a quote in the content's last item",
+    stored: `<ul><li>Pw</li><li>${QX("<p>X1w</p><hr>")}</li></ul>`,
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><p></p>",
+    caret: "element:paragraph@0",
+    typed:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><p>k</p>",
+    by: "T2, U1, U4",
+  },
+  {
+    name: "a quote ending in two rules",
+    stored: RX(QX("<p>X1w</p><hr><hr>")),
+    place: afterRule({ last: true }),
+    placed: "element:quote@3",
+    write:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><hr /><p></p></blockquote><hr /><p>Nw</p>",
+    caret: "text:Nw@0",
+    typed:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><hr /><p></p></blockquote><hr /><p>kNw</p>",
+    by: "T2, U1, U5",
+  },
+  {
+    name: "a quote then text in a lined item",
+    stored: LI(`${QX("<p>X1w</p><hr>")}T2w`),
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><ul><li>T2w</li><li>Nw</li></ul>",
+    caret: "text:T2w@0",
+    typed:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li></ul><hr /><ul><li>kT2w</li><li>Nw</li></ul>",
+    by: "T2, U1, U5",
+  },
+  // the first of two rules in a quote: U1's paragraph has a rule after it,
+  // and Divider keeps the head's write in it, as O5 at the root
+  {
+    name: "a quote ending in two rules, the first",
+    stored: RX(QX("<p>X1w</p><hr><hr>")),
+    place: ruleNode("X1w"),
+    placed: "node:horizontalrule",
+    write:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /></blockquote><hr /><blockquote><p></p><hr /></blockquote><p>Nw</p>",
+    caret: "element:paragraph@0",
+    typed:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /></blockquote><hr /><blockquote><p>k</p><hr /></blockquote><p>Nw</p>",
+    by: "control",
+  },
+];
+
+describe("T2, U1, U5: Divider in a quote that ends in a rule", () => {
+  for (const one of RULE_END_CELLS) {
+    const [how, place] = one.place;
+    const title = `${one.by === "control" ? "control: " : ""}${one.name}, ${how}${one.by === "control" ? "" : ` (${one.by})`}`;
+    test(title, async () => {
+      await expectEdit({
+        stored: one.stored,
+        place: then(place, expectCaret(one.placed)),
+        action: button("Divider"),
+        write: one.write,
+        calls: 1,
+        caret: one.caret,
+        typed: one.typed,
         source: one.by,
       });
     });
