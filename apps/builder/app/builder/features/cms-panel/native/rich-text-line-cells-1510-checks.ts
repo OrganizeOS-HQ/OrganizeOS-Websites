@@ -183,7 +183,7 @@ export const gridTests1510 = (
       }
       expect(head, "the fixture cell").toBeDefined();
       if (sameAsFixture(record, head) === false) {
-        const name = differenceOf(record, head);
+        const name = differenceOf(record, head, cell);
         expect(
           name,
           `a difference from the head's cell no class names: ${JSON.stringify({ head, record: { ...record, clip: { ...record.clip, lexical: undefined }, tokens: undefined } })}`

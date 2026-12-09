@@ -24,7 +24,10 @@ import {
   isLinedContainer,
 } from "./rich-text-line-node";
 import { $unwrapLines } from "./rich-text-line-normalise";
-import { $inlineEdgeOf } from "./rich-text-line-points";
+import {
+  $inlineEdgeOf,
+  $paragraphAtCaretWithNoTextPlace,
+} from "./rich-text-line-points";
 import { RICH_TEXT_MAX_DEPTH } from "./rich-text-nodes";
 
 export type BlockType = "paragraph" | "h2" | "h3" | "h4" | "quote" | "code";
@@ -280,6 +283,9 @@ export const $unwrapListLinesAtCaret = (): void => {
  * before it on the same command.
  */
 export const $divider = (): boolean => {
+  // U1: at a caret beside a rule or figure with no text place on its side,
+  // Divider acts in a new paragraph made there
+  $paragraphAtCaretWithNoTextPlace();
   const selection = $getSelection();
   // Divider in a line splits as at the head: the container's
   // lines give way to their text for this update

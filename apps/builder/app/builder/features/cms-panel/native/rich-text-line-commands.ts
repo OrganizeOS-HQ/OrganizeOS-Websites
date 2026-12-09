@@ -46,12 +46,14 @@ import {
   $lineEndIntoBlock,
   $noReorderingJoin,
   $nothingChanges,
+  $rootBlockEdgeRule,
   $wordBesideRule,
 } from "./rich-text-line-deletes";
 import { compositionStartChar } from "./rich-text-line-history";
 import {
   $headPathOnRemove,
   $nodeSelectionPaste,
+  $pressOnSelectedRule,
   $typeIntoLine,
 } from "./rich-text-line-node-selection";
 import {
@@ -94,6 +96,7 @@ export const LINE_HANDLER_IDS = [
   "nodeSelection.typeIntoLine",
   "nodeSelection.paste",
   "nodeSelection.headPath",
+  "nodeSelection.pressOnSelectedRule", // R2 Task 5, U3: a press on a selected rule keeps it selected
   "toolbar.divider",
   "deletes.edgeForms", // round 14's delete forms of the remove handler at `451f20f04` (rich-text-line-node.ts 3061-3087), in their carried order
   "deletes.emptyLine",
@@ -104,6 +107,7 @@ export const LINE_HANDLER_IDS = [
   "deletes.joinBeforeEndingImage", // 451f20f04 LN 3287, D3's second case (15.5, 16.12)
   "deletes.itemStartJoin",
   "deletes.wordBesideRule",
+  "deletes.rootBlockEdge", // R2 Task 5, U8: Delete or Backspace at a root quote's, heading's or code block's edge removes the root rule beside it
   "deletes.nothingChanges", // 16.10's no-op path (check 5; Task 14 Step 1c)
   "deletes.noReorderingJoin", // 16.13's refusal (check 5; T14.7; Task 14 Step 1c)
   "deletes.emptyLineRuleBeforeOutdent", // T45.7: an empty line's rule before Lexical's outdent in a nested item
@@ -147,6 +151,11 @@ export const COMMAND_ORDER: ReadonlyArray<CommandOrderRow> = [
       "field.pinAnchorOnExtend",
       "points.readBack",
     ],
+  },
+  {
+    command: "CLICK_COMMAND",
+    priority: "NORMAL",
+    handlers: ["nodeSelection.pressOnSelectedRule"],
   },
   {
     command: "CLICK_COMMAND",
@@ -224,6 +233,7 @@ export const COMMAND_ORDER: ReadonlyArray<CommandOrderRow> = [
     handlers: [
       "field.selectionIntoAdjacentBlocks",
       "removal.nothingHeldKey",
+      "deletes.rootBlockEdge",
       "deletes.nothingChanges",
       "deletes.noReorderingJoin",
       "nodeSelection.headPath",
@@ -237,6 +247,7 @@ export const COMMAND_ORDER: ReadonlyArray<CommandOrderRow> = [
     handlers: [
       "field.selectionIntoAdjacentBlocks",
       "removal.nothingHeldKey",
+      "deletes.rootBlockEdge",
       "deletes.nothingChanges",
       "deletes.noReorderingJoin",
       "nodeSelection.headPath",
@@ -558,6 +569,8 @@ export const registerRichTextCommands = (
     "nodeSelection.paste": (payload, command) =>
       $nodeSelectionPaste(command, payload),
     "nodeSelection.headPath": (_payload, command) => $headPathOnRemove(command),
+    "nodeSelection.pressOnSelectedRule": (payload) =>
+      $pressOnSelectedRule(payload as MouseEvent),
     "toolbar.divider": () => $divider(),
     "deletes.edgeForms": (payload, command) =>
       $deleteEdgeForms(command, payload as boolean),
@@ -578,6 +591,13 @@ export const registerRichTextCommands = (
     "deletes.emptyLineRuleBeforeOutdent": (payload) =>
       $emptyLineRuleBeforeOutdent(payload as KeyboardEvent | null),
     // the key rows carry the event; the delete commands their direction
+    "deletes.rootBlockEdge": (payload, command) =>
+      command === KEY_BACKSPACE_COMMAND || command === KEY_DELETE_COMMAND
+        ? $rootBlockEdgeRule(
+            command === KEY_BACKSPACE_COMMAND,
+            payload as KeyboardEvent | null
+          )
+        : false,
     "deletes.nothingChanges": (payload, command) =>
       command === KEY_BACKSPACE_COMMAND || command === KEY_DELETE_COMMAND
         ? $nothingChanges(

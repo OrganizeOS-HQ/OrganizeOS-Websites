@@ -7,6 +7,7 @@ import {
   $addUpdateTag,
   type BaseSelection,
   $createNodeSelection,
+  $createParagraphNode,
   $createRangeSelectionFromDom,
   $getEditor,
   $getNearestNodeFromDOMNode,
@@ -17,6 +18,7 @@ import {
   $isElementNode,
   $isNodeSelection,
   $isRangeSelection,
+  $isRootNode,
   $isTextNode,
   $setSelection,
   type EditorState,
@@ -265,6 +267,11 @@ export const $resolveLinedPoints = (create: boolean, depth = 0): boolean => {
         continue;
       }
     }
+    // section 6's edge-caret row: a caret on the root beside a rule or a
+    // figure, or in a quote between its paragraphs, moves into text
+    if (collapsed && $pointBesideNodeIntoText(point)) {
+      continue;
+    }
     const container = point.getNode();
     if (isLinedContainer(container) === false) {
       continue;
@@ -345,6 +352,50 @@ export const $resolveLinedPoints = (create: boolean, depth = 0): boolean => {
   return made.size > 0 || gaveBack || deeper;
 };
 
+type Place = { key: NodeKey; offset: number; type: "text" | "element" };
+
+/**
+ * The place a point on `parent` at `offset` takes in the block beside it:
+ * the block at the point (its start), else the block directly before it
+ * (its end); a block is any non-inline element, a line included. Null with
+ * no such block. Reads only.
+ */
+const $placeInBlockBeside = (
+  parent: ElementNode,
+  offset: number
+): Place | null => {
+  const isBlock = (node: LexicalNode | null): node is ElementNode =>
+    $isElementNode(node) && node.isInline() === false;
+  const at = parent.getChildAtIndex(offset);
+  const before = offset > 0 ? parent.getChildAtIndex(offset - 1) : null;
+  const atEnd = isBlock(at) === false;
+  let block = isBlock(at) ? at : isBlock(before) ? before : undefined;
+  if (block === undefined) {
+    return null;
+  }
+  for (;;) {
+    const child: LexicalNode | null = atEnd
+      ? block.getLastChild()
+      : block.getFirstChild();
+    if ($isElementNode(child)) {
+      block = child;
+      continue;
+    }
+    if ($isTextNode(child)) {
+      return {
+        key: child.getKey(),
+        offset: atEnd ? child.getTextContentSize() : 0,
+        type: "text",
+      };
+    }
+    return {
+      key: block.getKey(),
+      offset: atEnd ? block.getChildrenSize() : 0,
+      type: "element",
+    };
+  }
+};
+
 /**
  * An element point on a list item or quote moves into the block at it
  * (its start), else the block directly before it (its end); a block is
@@ -360,31 +411,102 @@ export const $pointIntoAdjacentBlock = (point: PointType) => {
   if ($isQuoteNode(parent) === false && $isListItemNode(parent) === false) {
     return false;
   }
-  const isBlock = (node: LexicalNode | null): node is ElementNode =>
-    $isElementNode(node) && node.isInline() === false;
-  const at = parent.getChildAtIndex(point.offset);
-  const before =
-    point.offset > 0 ? parent.getChildAtIndex(point.offset - 1) : null;
-  const atEnd = isBlock(at) === false;
-  let block = isBlock(at) ? at : isBlock(before) ? before : undefined;
-  if (block === undefined) {
+  const place = $placeInBlockBeside(parent, point.offset);
+  if (place === null) {
     return false;
   }
-  for (;;) {
-    const child: LexicalNode | null = atEnd
-      ? block.getLastChild()
-      : block.getFirstChild();
-    if ($isElementNode(child)) {
-      block = child;
-      continue;
+  point.set(place.key, place.offset, place.type);
+  return true;
+};
+
+/**
+ * Whether an element point is an edge point of section 6's edge-caret
+ * row: on the root with a rule or a figure at it or directly before it,
+ * or on a quote that is not lined (between its paragraphs). Reads only.
+ */
+const $isEdgePoint = (point: PointType) => {
+  if (point.type !== "element") {
+    return false;
+  }
+  const parent = point.getNode();
+  if ($isRootNode(parent)) {
+    return (
+      isBlockDecorator(parent.getChildAtIndex(point.offset)) ||
+      (point.offset > 0 &&
+        isBlockDecorator(parent.getChildAtIndex(point.offset - 1)))
+    );
+  }
+  return $isQuoteNode(parent) && isLinedContainer(parent) === false;
+};
+
+/**
+ * Section 6's edge-caret row (R2): no key and no command runs with a
+ * collapsed point resting on the root beside a root-level rule or figure,
+ * or in a quote between its paragraphs. A point after the node moves to
+ * the start of the next block's first text place; a point before it, to
+ * the end of the previous block's last text place. Where the side the
+ * point belongs to has no text place (nothing there, or another rule or
+ * figure), the point stays (U1). True when it moved. The resolver runs it
+ * on a collapsed selection, so each of its callers moves such a point.
+ */
+export const $pointBesideNodeIntoText = (point: PointType) => {
+  let moved = false;
+  // a place at a quote's edge beside a rule is a point of the same kind
+  for (let depth = 0; depth < 4 && $isEdgePoint(point); depth += 1) {
+    const place = $placeInBlockBeside(
+      point.getNode() as ElementNode,
+      point.offset
+    );
+    if (place === null) {
+      break;
     }
-    if ($isTextNode(child)) {
-      point.set(child.getKey(), atEnd ? child.getTextContentSize() : 0, "text");
-      return true;
-    }
-    point.set(block.getKey(), atEnd ? block.getChildrenSize() : 0, "element");
+    point.set(place.key, place.offset, place.type);
+    moved = true;
+  }
+  return moved;
+};
+
+/**
+ * U1: a collapsed caret resting on an edge point with no text place on
+ * its side, or on a root that holds nothing. Reads only.
+ */
+export const $isCaretWithNoTextPlace = () => {
+  const selection = $getSelection();
+  if (
+    $isRangeSelection(selection) === false ||
+    selection.isCollapsed() === false
+  ) {
+    return false;
+  }
+  const point = selection.anchor;
+  if (point.type !== "element") {
+    return false;
+  }
+  const parent = point.getNode();
+  if ($isRootNode(parent) && parent.getChildrenSize() === 0) {
     return true;
   }
+  return (
+    $isEdgePoint(point) &&
+    $placeInBlockBeside(parent as ElementNode, point.offset) === null
+  );
+};
+
+/**
+ * U1: at a caret with no text place (`$isCaretWithNoTextPlace`), a new
+ * paragraph made directly beside the node at the caret's place, the caret
+ * in it, in the command's own update. True when made.
+ */
+export const $paragraphAtCaretWithNoTextPlace = () => {
+  if ($isCaretWithNoTextPlace() === false) {
+    return false;
+  }
+  const selection = $getSelection() as RangeSelection;
+  const parent = selection.anchor.getNode() as ElementNode;
+  const paragraph = $createParagraphNode();
+  parent.splice(selection.anchor.offset, 0, [paragraph]);
+  paragraph.select(0, 0);
+  return true;
 };
 
 /**
@@ -673,6 +795,15 @@ const $pointRuleBroken = () => {
   const selection = $getSelection();
   if ($isRangeSelection(selection) === false) {
     return null;
+  }
+  // section 6's edge-caret row: a caret the resolver moves into text
+  const { anchor } = selection;
+  if (
+    selection.isCollapsed() &&
+    $isEdgePoint(anchor) &&
+    $placeInBlockBeside(anchor.getNode() as ElementNode, anchor.offset) !== null
+  ) {
+    return `${anchor.getNode().getType()}@${anchor.offset}`;
   }
   for (const point of [selection.anchor, selection.focus]) {
     const node = $getNodeByKey(point.key);

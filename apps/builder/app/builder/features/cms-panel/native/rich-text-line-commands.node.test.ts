@@ -62,6 +62,11 @@ describe("the one registration of the field's and the line rules' handlers", () 
       },
       {
         command: "CLICK_COMMAND",
+        priority: "NORMAL",
+        handlers: ["nodeSelection.pressOnSelectedRule"],
+      },
+      {
+        command: "CLICK_COMMAND",
         priority: "LOW",
         handlers: ["points.clickAfterNodeSelection"],
       },
@@ -136,6 +141,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         handlers: [
           "field.selectionIntoAdjacentBlocks",
           "removal.nothingHeldKey",
+          "deletes.rootBlockEdge",
           "deletes.nothingChanges",
           "deletes.noReorderingJoin",
           "nodeSelection.headPath",
@@ -149,6 +155,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         handlers: [
           "field.selectionIntoAdjacentBlocks",
           "removal.nothingHeldKey",
+          "deletes.rootBlockEdge",
           "deletes.nothingChanges",
           "deletes.noReorderingJoin",
           "nodeSelection.headPath",

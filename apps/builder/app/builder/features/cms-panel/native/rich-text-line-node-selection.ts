@@ -1,7 +1,9 @@
 // Node selections in a lined container, their handlers, and the line code's root input listeners.
 import {
+  $createNodeSelection,
   $createRangeSelection,
   $getEditor,
+  $getNearestNodeFromDOMNode,
   $getSelection,
   $isElementNode,
   $isNodeSelection,
@@ -54,6 +56,44 @@ export const $caretAfterLinedBlock = (node: LexicalNode | null | undefined) => {
   range.anchor.set(container.getKey(), index, "element");
   range.focus.set(container.getKey(), index, "element");
   return range;
+};
+
+/**
+ * U3 (T12): a press on a node-selected rule leaves the rule selected, so
+ * no press on a rule leaves the field with no selection. Without Shift the
+ * pressed rule is then the one node selected; with Shift a rule that is the
+ * only node selected stays, and one of several leaves the selection as a
+ * Shift+press does. True when the press is decided here.
+ */
+export const $pressOnSelectedRule = (event: MouseEvent): boolean => {
+  const selection = $getSelection();
+  const target = event.target;
+  if (
+    $isNodeSelection(selection) === false ||
+    target instanceof Node === false
+  ) {
+    return false;
+  }
+  const rule = $getNearestNodeFromDOMNode(target);
+  if (
+    rule === null ||
+    isBlockDecorator(rule) === false ||
+    rule.getType() !== "horizontalrule" ||
+    $getEditor().getElementByKey(rule.getKey()) !== target ||
+    selection.has(rule.getKey()) === false
+  ) {
+    return false;
+  }
+  const count = selection.getNodes().length;
+  if (event.shiftKey && count > 1) {
+    return false;
+  }
+  if (count > 1) {
+    const only = $createNodeSelection();
+    only.add(rule.getKey());
+    $setSelection(only);
+  }
+  return true;
 };
 
 /**

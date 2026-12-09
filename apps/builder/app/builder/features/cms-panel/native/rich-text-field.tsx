@@ -128,6 +128,7 @@ import {
 } from "./rich-text-line-paste";
 import {
   $caretOffEmptyLine,
+  $isCaretWithNoTextPlace,
   $pointIntoAdjacentBlock,
   $resolveLinedPoints,
   focusEditor,
@@ -1503,6 +1504,11 @@ const Toolbar = ({
   const toggleList = (type: "bullet" | "number") => {
     // one update: one undo step
     editor.update(() => {
+      // U1: at a caret beside a rule or figure with no text place on its
+      // side, the list buttons write nothing
+      if ($isCaretWithNoTextPlace()) {
+        return;
+      }
       $caretOffEmptyLine();
       // an element caret is kept by the node beside it, as the list
       // commands replace the block it points into
@@ -2431,6 +2437,11 @@ const ImageEditingPlugin = () => {
           const selection = $getSelection();
           if ($isRangeSelection(selection) === false) {
             return false;
+          }
+          // U1: at a caret beside a rule or figure with no text place on
+          // its side, Link writes nothing
+          if ($isCaretWithNoTextPlace()) {
+            return true;
           }
           // T45.2 (D10): at a collapsed caret in a line with no word at it
           // (no text node at the caret), Link writes nothing, before

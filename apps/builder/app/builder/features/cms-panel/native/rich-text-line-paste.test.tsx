@@ -436,8 +436,11 @@ describe("FS5: a block pasted at a quote line's end (accepted until R3)", () => 
       place: at("xq"),
       action: pasteHtml("<hr>", ""),
       write: "<blockquote>xq</blockquote><hr /><ul><li>l1q</li></ul><p>yq</p>",
-      caret: "element:root@2",
-      source: "from P4b; spec 5.7 (accepted until R3)",
+      // R2's edge-caret row: the root point after the rule moves to the
+      // start of the list's first text (was element:root@2)
+      caret: "text:l1q@0",
+      source:
+        "from P4b; spec 5.7 (accepted until R3); R2 section 6's edge-caret row",
     },
     {
       name: "FS5: a list",

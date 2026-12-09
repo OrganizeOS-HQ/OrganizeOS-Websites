@@ -206,8 +206,8 @@
   "AR el2 Bulleted list": {
     "write": "<p>Pw</p><p><a>Lw</a></p><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@3",
-    "typed": "<p>Pw</p><p><a>Lw</a></p><hr /><p>k</p><p>Nw</p>"
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><p><a>Lw</a></p><hr /><p>kNw</p>"
   },
   "AR el2 Code": {
     "write": "<ul><li>Pw</li><li><a>Lw</a><hr /><pre><code></code></pre></li><li>Nw</li></ul>",
@@ -974,8 +974,8 @@
   "IR el2 Bulleted list": {
     "write": "<p>Pw</p><p><img /></p><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@3",
-    "typed": "<p>Pw</p><p><img /></p><hr /><p>k</p><p>Nw</p>"
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><p><img /></p><hr /><p>kNw</p>"
   },
   "IR el2 Code": {
     "write": "<ul><li>Pw</li><li><img /><hr /><pre><code></code></pre></li><li>Nw</li></ul>",
@@ -2126,8 +2126,8 @@
   "d2 TR el2 Bulleted list": {
     "write": "<p>Aw</p><p>Pw</p><p>T0w</p><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@4",
-    "typed": "<p>Aw</p><p>Pw</p><p>T0w</p><hr /><p>k</p><p>Nw</p>"
+    "caret": "text:Nw@0",
+    "typed": "<p>Aw</p><p>Pw</p><p>T0w</p><hr /><p>kNw</p>"
   },
   "d2 TR el2 Code": {
     "write": "<ul><li>Aw<ul><li>Pw</li><li>T0w<hr /><pre><code></code></pre></li><li>Nw</li></ul></li></ul>",
@@ -3356,8 +3356,8 @@
   "ol TR el2 Numbered list": {
     "write": "<p>Pw</p><p>T0w</p><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@3",
-    "typed": "<p>Pw</p><p>T0w</p><hr /><p>k</p><p>Nw</p>"
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><p>T0w</p><hr /><p>kNw</p>"
   },
   "ol TR el2 Paragraph": {
     "write": null,

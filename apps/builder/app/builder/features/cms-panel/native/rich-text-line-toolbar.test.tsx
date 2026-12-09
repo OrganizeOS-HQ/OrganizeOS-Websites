@@ -776,8 +776,11 @@ describe("the list buttons (V16)", () => {
       place: itemPoint(1, 2),
       action: button("Bulleted list"),
       write: "<p>Pw</p><p>T0w</p><hr /><p>Nw</p>",
-      typed: "<p>Pw</p><p>T0w</p><hr /><p>k</p><p>Nw</p>",
-      source: "from M22 (write and typed); check V16, spec 5.7",
+      // R2's edge-caret row: the caret list off leaves on the root after
+      // the rule moves to Nw's start (was <p>k</p><p>Nw</p>, T71.2)
+      typed: "<p>Pw</p><p>T0w</p><hr /><p>kNw</p>",
+      source:
+        "from M22 (write); check V16, spec 5.7; R2 section 6's edge-caret row (typed)",
     },
     {
       name: "list off on a nested list in a mixed item",
@@ -808,14 +811,14 @@ describe("T59 defect 2: list off at a click after an item's final rule (5.7, V16
       LI(`${QUOTE("Q0w")}<br><hr>`),
       1,
       "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><hr /><p>Nw</p>",
-      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><hr /><p>k</p><p>Nw</p>",
+      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><hr /><p>kNw</p>",
     ],
     [
       "QTR",
       LI(`${QUOTE("Q0w")}T1w<hr>`),
       1,
       "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>T1w</p><hr /><p>Nw</p>",
-      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>T1w</p><hr /><p>k</p><p>Nw</p>",
+      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>T1w</p><hr /><p>kNw</p>",
     ],
     [
       "d2 CR",
@@ -823,19 +826,23 @@ describe("T59 defect 2: list off at a click after an item's final rule (5.7, V16
       // the nested list stands in an item of its own in the DOM
       3,
       "<p>Aw</p><p>Pw</p><pre><code>C0w</code></pre><hr /><p>Nw</p><p>Zw</p>",
-      "<p>Aw</p><p>Pw</p><pre><code>C0w</code></pre><hr /><p>k</p><p>Nw</p><p>Zw</p>",
+      "<p>Aw</p><p>Pw</p><pre><code>C0w</code></pre><hr /><p>kNw</p><p>Zw</p>",
     ],
   ];
   for (const [name, stored, item, write, typed] of cells) {
-    test(`${name}: Bulleted list leaves the caret after the rule, and after redo`, async () => {
+    // R2's edge-caret row: the caret list off leaves on the root after the
+    // rule moves to the start of the text after it (was element:root@4,
+    // and the letter in a new paragraph there, T71.2)
+    test(`${name}: Bulleted list leaves the caret at the start of the text after the rule, and after redo`, async () => {
       await expectEdit({
         stored,
         place: clickItemEnd(item),
         action: button("Bulleted list"),
         write,
-        caret: "element:root@4",
+        caret: "text:Nw@0",
         typed,
-        source: "acceptance check, defect 2; spec 5.7 (TR item@2), V16",
+        source:
+          "acceptance check, defect 2; spec 5.7 (TR item@2), V16; R2 section 6's edge-caret row",
       });
     });
   }
