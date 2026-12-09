@@ -682,7 +682,9 @@ describe("Lexical 0.21.0 as the line rules read it (spec section 12)", () => {
     expect(JSON.stringify(editor.getEditorState().toJSON())).toBe(before);
     const now = editor.getEditorState().read(() => $getRoot().getFirstChild());
     expect(now?.getKey()).not.toBe(paragraph);
-    expect(editor.getEditorState()._nodeMap.has(paragraph)).toBe(false);
+    expect(
+      editor.getEditorState().read(() => $getNodeByKey(paragraph))
+    ).toBeNull();
     expect(updates).toHaveLength(1);
     expect(updates[0].dirtyElements.has(now!.getKey())).toBe(true);
     expect(updates[0].dirtyElements.has("root")).toBe(true);
