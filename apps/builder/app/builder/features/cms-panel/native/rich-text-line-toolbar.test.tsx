@@ -699,8 +699,9 @@ describe("T45.2: Link at a caret in a line with no word at it", () => {
     });
   }
 
-  // M-d2 rows 3 and 4: ordinary content keeps <base>'s single onChange
-  // with the value unchanged (T42.1, D1)
+  // M-d2 rows 3 and 4: in ordinary content Link on nothing but an image
+  // changes nothing, so it fires no onChange and adds no undo step (U11,
+  // D19; <base> handed out the value unchanged once)
   const CONTROLS: ReadonlyArray<{
     name: string;
     stored: string;
@@ -718,15 +719,17 @@ describe("T45.2: Link at a caret in a line with no word at it", () => {
     },
   ];
   for (const control of CONTROLS) {
-    test(`control: Link in ordinary content ${control.name} hands out the value unchanged once`, async () => {
+    test(`U11: Link in ordinary content ${control.name} fires no onChange`, async () => {
       const onChange = await mount(control.stored);
       await beside("cms-image", "after")();
       expect(caretKey(), "the caret").toBe(control.caret);
       const value = short(exportRichTextHtml(editorOf()!));
+      const depth = undoDepth();
       onChange.mockClear();
       await link()();
-      expect(onChange, "one onChange").toHaveBeenCalledTimes(1);
-      expect(short(lastHtml(onChange)), "the value unchanged").toBe(value);
+      expect(onChange, "no onChange").toHaveBeenCalledTimes(0);
+      expect(short(exportRichTextHtml(editorOf()!)), "the value").toBe(value);
+      expect(undoDepth(), "the history's length").toEqual(depth);
       expect(caretKey(), "the caret").toBe(control.caret);
     });
   }

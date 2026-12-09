@@ -125,6 +125,57 @@ export const $refuseParagraphInQuote = (): boolean => {
 };
 
 /**
+ * A block Block type replaces (Lexical's `$setBlocksType`, its
+ * `INTERNAL_$isBlock`): a block decorator, or a block element whose first
+ * child is inline content or nothing.
+ */
+const $isReplacedBlock = (node: LexicalNode) => {
+  if ($isDecoratorNode(node)) {
+    return node.isInline() === false;
+  }
+  if ($isElementNode(node) === false || $isRootOrShadowRoot(node)) {
+    return false;
+  }
+  const first = node.getFirstChild();
+  return (
+    node.isInline() === false &&
+    node.canBeEmpty() !== false &&
+    (first === null ||
+      $isTextNode(first) ||
+      ($isElementNode(first) || $isDecoratorNode(first)
+        ? first.isInline()
+        : true))
+  );
+};
+
+/**
+ * D19: Paragraph changes nothing where every block it would replace (the
+ * blocks the selection holds and the anchor's own block) already is a
+ * paragraph and neither end stands in a line (a quote's lines give way
+ * first): it writes nothing, decided before any node is touched. True when
+ * it changes nothing.
+ */
+export const $paragraphChangesNothing = (
+  selection: RangeSelection
+): boolean => {
+  if (lineOf(selection.anchor) !== null || lineOf(selection.focus) !== null) {
+    return false;
+  }
+  const blocks = selection.getNodes().filter($isReplacedBlock);
+  const anchorBlock = $findMatchingParent(
+    selection.anchor.getNode(),
+    $isReplacedBlock
+  );
+  if (anchorBlock !== null) {
+    blocks.push(anchorBlock);
+  }
+  return (
+    blocks.length > 0 &&
+    blocks.every((block) => block.getType() === "paragraph")
+  );
+};
+
+/**
  * A quote made in place of `line` would stand at the nesting the depth
  * limit's lift removes (the lift's own count, `nestingOf`, and its bound).
  * A quote after a nested list in its item leaves the lists around it, as
