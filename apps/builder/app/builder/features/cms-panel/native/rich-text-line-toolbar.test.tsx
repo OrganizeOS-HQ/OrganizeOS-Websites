@@ -612,12 +612,14 @@ describe("Link (D10, V15)", () => {
       source: "from P11a (ruled against M37); D10",
     },
     {
-      name: "D10: Link with a rule node-selected",
+      // R2 (T3): Link acts at the twin caret, the start of the text after
+      // the rule, where a word is
+      name: "T3: Link with a rule node-selected links the word after it",
       stored: "<ul><li>xq<hr>yq</li></ul>",
       place: nodeAfter("xq"),
       action: link(),
-      write: null,
-      source: "from P11b (ruled against M37); D10, check V15",
+      write: "<ul><li>xq<hr /><a>yq</a></li></ul>",
+      source: "from P11b (ruled against M37); D10, check V15; R2 T3",
     },
     {
       name: "V15: a click at a lined item's corner, then Link",

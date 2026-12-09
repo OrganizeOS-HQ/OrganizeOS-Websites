@@ -23,7 +23,9 @@ import {
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
+  type NodeSelection,
   PASTE_COMMAND,
+  type RangeSelection,
 } from "lexical";
 import { objectKlassEquals } from "@lexical/utils";
 import {
@@ -34,9 +36,11 @@ import {
 import { $unwrapLines } from "./rich-text-line-normalise";
 import { rememberCompositionStart } from "./rich-text-line-history";
 import {
+  $isCaretWithNoTextPlace,
   $notePasteHeldLine,
   $paragraphAtCaretWithNoTextPlace,
   $pointBesideNodeIntoText,
+  $pointIntoAdjacentBlock,
   $resolveLinedPoints,
 } from "./rich-text-line-points";
 import {
@@ -65,6 +69,145 @@ export const $caretAfterLinedBlock = (node: LexicalNode | null | undefined) => {
   range.anchor.set(container.getKey(), index, "element");
   range.focus.set(container.getKey(), index, "element");
   return range;
+};
+
+/**
+ * The node a node selection's toolbar commands act after: the last
+ * selected node in document order (U2, T37.1's point).
+ */
+const $lastSelectedNode = (selection: NodeSelection) =>
+  selection
+    .getNodes()
+    .filter((node) => node.isAttached())
+    .reduce<LexicalNode | undefined>(
+      (last, node) => (last === undefined || last.isBefore(node) ? node : last),
+      undefined
+    );
+
+/**
+ * The point directly after `node`, unresolved, as a collapsed range that is
+ * not set: for an inline image the text point directly after it in its
+ * text (the start of what follows it, else the end of its parent), for a
+ * rule or a figure the element point after it. Reads only.
+ */
+const $pointAfterNode = (node: LexicalNode): RangeSelection => {
+  const range = $createRangeSelection();
+  const place = (key: NodeKey, offset: number, type: "text" | "element") => {
+    range.anchor.set(key, offset, type);
+    range.focus.set(key, offset, type);
+  };
+  const parent = node.getParentOrThrow();
+  const index = node.getIndexWithinParent() + 1;
+  const next = node.getNextSibling();
+  if (isBlockDecorator(node) === false) {
+    const first = $isElementNode(next) ? next.getFirstDescendant() : next;
+    if ($isTextNode(first)) {
+      place(first.getKey(), 0, "text");
+      return range;
+    }
+  }
+  place(parent.getKey(), index, "element");
+  return range;
+};
+
+/** The node selection's twin caret where the toolbar reads its state. */
+export const $twinCaretNodeToRead = (): LexicalNode | null => {
+  const selection = $getSelection();
+  if ($isNodeSelection(selection) === false) {
+    return null;
+  }
+  const node = $lastSelectedNode(selection);
+  if (node === undefined) {
+    return null;
+  }
+  const range = $pointAfterNode(node);
+  const point = range.anchor;
+  if (
+    isBlockDecorator(node) &&
+    $pointBesideNodeIntoText(point) === false &&
+    $pointIntoAdjacentBlock(point) === false &&
+    // a lined container takes the caret in a line of its own
+    isLinedContainer(point.getNode()) === false
+  ) {
+    return null;
+  }
+  return point.getNode();
+};
+
+/**
+ * T3, F5 (D15's third bullet; U1, U2): a toolbar command at a node selection
+ * acts at its twin caret, a collapsed caret directly after the node (the
+ * last selected node in document order), set here as the selection in the
+ * command's own update before anything else it does:
+ *
+ * 1. an inline image: the text point directly after it, whichever arrow
+ *    selected it;
+ * 2. a rule or figure in a lined container: D18's resolution of the
+ *    element point after it;
+ * 3. a rule or figure on the root or in a quote, with a block after it that
+ *    has a text place: the start of that block's first text place (the
+ *    edge-caret mover);
+ * 4. nothing after it, or another rule or figure (U1): with `atNoTextPlace`
+ *    "caret" the caret stays on the element point after the node, where the
+ *    command's own U1 rule acts (a new paragraph there); with "keep" the
+ *    node selection is left as it was and nothing is written.
+ *
+ * "caret" when the selection is now that caret ("caret in a new line" where
+ * D18 made an empty line for it); "no text place" for case 4 with "keep";
+ * "none" without a node selection (the command acts on the selection it
+ * has).
+ */
+export const $selectTwinCaret = (
+  atNoTextPlace: "caret" | "keep"
+): "caret" | "caret in a new line" | "no text place" | "none" => {
+  const selection = $getSelection();
+  if ($isNodeSelection(selection) === false) {
+    return "none";
+  }
+  const node = $lastSelectedNode(selection);
+  if (node === undefined) {
+    return "none";
+  }
+  $setSelection($pointAfterNode(node));
+  if (isBlockDecorator(node) === false) {
+    return "caret";
+  }
+  if ($resolveLinedPoints(true)) {
+    return "caret in a new line";
+  }
+  if (atNoTextPlace === "keep" && $isCaretWithNoTextPlace()) {
+    $setSelection(selection);
+    return "no text place";
+  }
+  return "caret";
+};
+
+/**
+ * The selected nodes of a node selection a command took when it started
+ * (Link's popover, Image's file chooser), selected again where they are
+ * still attached. False when none is.
+ */
+export const $selectNodesAgain = (keys: NodeKey[]): boolean => {
+  const attached = keys.filter(
+    (key) => $getNodeByKey(key)?.isAttached() === true
+  );
+  if (attached.length === 0) {
+    return false;
+  }
+  const nodes = $createNodeSelection();
+  for (const key of attached) {
+    nodes.add(key);
+  }
+  $setSelection(nodes);
+  return true;
+};
+
+/** The keys of the current node selection, or null for any other. */
+export const $nodeSelectionKeys = (): NodeKey[] | null => {
+  const selection = $getSelection();
+  return $isNodeSelection(selection)
+    ? selection.getNodes().map((node) => node.getKey())
+    : null;
 };
 
 /**
