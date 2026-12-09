@@ -202,3 +202,18 @@ Not a control, though titled one: `rich-text-decorator-divider.test.tsx`, "T2, F
 | `rich-text-decorator-toolbar.test.tsx`        | "control: Link with the node selected in rule in quote, last, ArrowRight from Q0w"                        | "U11: Link with the node selected in rule in quote, last, ArrowRight from Q0w"                                             |
 
 The five Link cells: `<base>` writes at the twin caret where R2 writes nothing and fires no onChange (U11). The cells' `by` is in `rich-text-decorator-cells-toolbar.ts`, which builds the title.
+
+## After the independent check
+
+The independent check found two defects: an arrow pressed again from a selected rule with no text place beyond it sent the caret to the far end of the neighbouring text (K8, U1), and a letter at a collapsed caret after a quote's last rule was written as bare text in the quote (U1). Both are fixed. No existing test's expected value changed, except one snapshot cell that the second fix changes and that is not yet updated (it waits for the owner):
+
+| File                                                         | Test or cell                                                                                                | Old                                                                                                                                  | New                                                                                                                                         |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `__snapshots__/rich-text-line-grid-unreached.json` (grids-c) | "inputs outside every record set, by every command > the grid's writes", `TQT in item el1 Divider`, `typed` | `<ul><li>Pw</li><li>T0w<blockquote>X1w</blockquote></li></ul><hr /><ul><li><blockquote>k<hr /></blockquote>T2w</li><li>Nw</li></ul>` | `<ul><li>Pw</li><li>T0w<blockquote>X1w</blockquote></li></ul><hr /><ul><li><blockquote><p>k</p><hr /></blockquote>T2w</li><li>Nw</li></ul>` |
+
+Divider there leaves the caret at `quote@0`, before the rule that starts the split quote: a collapsed caret with no text place, where U1 puts a typed letter in a new paragraph before the rule. The cell's write and caret are unchanged.
+
+New cells, each run against `<base>`'s code with R2's tests:
+
+- `rich-text-decorator-arrows.test.tsx` (decorators-b), "K8, U1: an arrow again from a rule with no text place beyond it": 22 cells, 7 of them controls (the second press at the root and the third ArrowLeft before a leading rule, where `<base>` gives the same caret and letter). The other 15 fail at `<base>`.
+- `rich-text-decorator-edge-carets.test.tsx` (decorators), "U1: text at a collapsed caret beside a quote's edge rule": 24 cells over three routes (a quote's end after its last rule, the same in a list item, a quote's start before its first rule). The 12 letter, `beforeinput` and composition cells fail at `<base>`; the 12 Enter, paste and Image cells are controls.

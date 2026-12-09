@@ -330,6 +330,25 @@ const $twinCaretForText = () => {
   return true;
 };
 
+/** A collapsed caret on an element point with a rule or a figure directly beside it. */
+const $caretBesideBlockNode = () => {
+  const selection = $getSelection();
+  if (
+    $isRangeSelection(selection) === false ||
+    selection.isCollapsed() === false ||
+    selection.anchor.type !== "element"
+  ) {
+    return false;
+  }
+  const { offset } = selection.anchor;
+  const parent = selection.anchor.getNode();
+  return (
+    $isElementNode(parent) &&
+    (isBlockDecorator(parent.getChildAtIndex(offset)) ||
+      (offset > 0 && isBlockDecorator(parent.getChildAtIndex(offset - 1))))
+  );
+};
+
 /** Typed or composed text lands directly after a selected node, which stays (D15, K8). */
 export const $typeIntoLine = (payload: unknown): boolean => {
   if ($hasMark(HEAD_PATH_TAG)) {
@@ -339,10 +358,14 @@ export const $typeIntoLine = (payload: unknown): boolean => {
   if (typeof payload === "string" && $twinCaretForText() === false) {
     $nodeSelectionIntoLine(false, true);
   }
-  // U1 (T81.4): a composition that starts on the point after a rule with no
-  // text place (where the composition's start moved the caret) composes in
-  // a new paragraph made there, in the composition's own first update
-  if (typeof payload === "string" && $getEditor().isComposing()) {
+  // U1 (T81.4): a composition that starts on a point with no text place
+  // (where the composition's start moved the caret), and text typed at a
+  // collapsed caret with no text place beside a rule or a figure, go in a
+  // new paragraph made there, in the text's own update
+  if (
+    typeof payload === "string" &&
+    ($getEditor().isComposing() || $caretBesideBlockNode())
+  ) {
     $paragraphAtCaretWithNoTextPlace();
   }
   return false;

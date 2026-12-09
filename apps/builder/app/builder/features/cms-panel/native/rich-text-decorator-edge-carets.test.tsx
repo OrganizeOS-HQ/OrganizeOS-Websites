@@ -14,10 +14,14 @@ import {
   del,
   enter,
   expectEdit,
+  ime,
   imageButton,
   keys,
   letter,
   link,
+  pasteHtml,
+  pasteText,
+  quiet,
   type Step,
   then,
 } from "./rich-text-line-test-kit";
@@ -240,6 +244,193 @@ describe("U8: a root block's edge beside a root rule", () => {
         caret: cell.caret,
         source: cell.by,
       });
+    });
+  }
+});
+
+/** `beforeinput` insertText of `k` with no keydown. */
+const insertTextOnly: Step = async () => {
+  await act(async () => {
+    editable()!.dispatchEvent(
+      new InputEvent("beforeinput", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: "k",
+      })
+    );
+  });
+  await settle();
+};
+
+// the time since the last keydown, read when a composition starts
+let lastKeydown: number | undefined;
+window.addEventListener(
+  "keydown",
+  () => {
+    lastKeydown = performance.now();
+  },
+  { capture: true }
+);
+/** A composition of `a`, started more or less than 30 ms after the last keydown. */
+const composeAfter =
+  (when: "under" | "over"): Step =>
+  async () => {
+    if (when === "over") {
+      await quiet();
+    } else {
+      // a key that changes nothing, so the restart is under 30 ms
+      await userEvent.keyboard("{Shift}");
+    }
+    const gap = performance.now() - (lastKeydown ?? Number.NEGATIVE_INFINITY);
+    if (when === "under") {
+      expect(gap, "ms from the last keydown").toBeLessThan(30);
+    } else {
+      expect(gap, "ms from the last keydown").toBeGreaterThan(30);
+    }
+    await ime("a")();
+  };
+
+type QuoteEdgeRoute = {
+  name: string;
+  stored: string;
+  place: Step;
+  placed: string;
+  /** The value with `k` written in U1's new paragraph beside the rule. */
+  letter: string;
+  /** Enter, a plain-text paste of `Tq`, an HTML paste of `Hq`, Image. */
+  enter: string;
+  pasteText: string;
+  pasteHtml: string;
+  image: string;
+};
+
+const QUOTE_EDGE_ROUTES: QuoteEdgeRoute[] = [
+  {
+    name: "ArrowLeft from Nw's start to a quote's end after its last rule",
+    stored: "<p>Pw</p><blockquote><p>X1w</p><hr></blockquote><p>Nw</p>",
+    place: then(at("Nw", 0), keys("{ArrowLeft}")),
+    placed: "element:quote@2",
+    letter:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p>k</p></blockquote><p>Nw</p>",
+    enter: "<p>Pw</p><blockquote><p>X1w</p><hr /><p></p></blockquote><p>Nw</p>",
+    pasteText:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p>Tq</p></blockquote><p>Nw</p>",
+    pasteHtml:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p>Hq</p></blockquote><p>Nw</p>",
+    image:
+      "<p>Pw</p><blockquote><p>X1w</p><hr /><p><img /></p></blockquote><p>Nw</p>",
+  },
+  {
+    name: "ArrowLeft from Nw's start to the end of a quote in an item, after its last rule",
+    stored:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr></blockquote></li><li>Nw</li></ul>",
+    place: then(at("Nw", 0), keys("{ArrowLeft}")),
+    placed: "element:quote@2",
+    letter:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p>k</p></blockquote></li><li>Nw</li></ul>",
+    enter:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p></p></blockquote></li><li>Nw</li></ul>",
+    pasteText:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p>Tq</p></blockquote></li><li>Nw</li></ul>",
+    pasteHtml:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p>Hq</p></blockquote></li><li>Nw</li></ul>",
+    image:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /><p><img /></p></blockquote></li><li>Nw</li></ul>",
+  },
+  {
+    name: "ArrowRight from Pw's end to a quote's start before its first rule",
+    stored: "<p>Pw</p><blockquote><hr><p>X1w</p></blockquote><p>Nw</p>",
+    place: then(at("Pw"), keys("{ArrowRight}")),
+    placed: "element:quote@0",
+    letter:
+      "<p>Pw</p><blockquote><p>k</p><hr /><p>X1w</p></blockquote><p>Nw</p>",
+    enter: "<p>Pw</p><blockquote><p></p><hr /><p>X1w</p></blockquote><p>Nw</p>",
+    pasteText:
+      "<p>Pw</p><blockquote><p>Tq</p><hr /><p>X1w</p></blockquote><p>Nw</p>",
+    pasteHtml:
+      "<p>Pw</p><blockquote><p>Hq</p><hr /><p>X1w</p></blockquote><p>Nw</p>",
+    image:
+      "<p>Pw</p><blockquote><p><img /></p><hr /><p>X1w</p></blockquote><p>Nw</p>",
+  },
+];
+
+describe("U1: text at a collapsed caret beside a quote's edge rule", () => {
+  for (const route of QUOTE_EDGE_ROUTES) {
+    describe(route.name, () => {
+      const place = then(route.place, expectCaret(route.placed));
+      const composed = route.letter.replace("<p>k</p>", "<p>a</p>");
+      const cells: Array<[string, Step, string, string, string]> = [
+        [
+          "a letter by key",
+          letter,
+          route.letter,
+          "text:k@1",
+          route.letter.replace("<p>k</p>", "<p>kk</p>"),
+        ],
+        [
+          "insertText with no keydown",
+          insertTextOnly,
+          route.letter,
+          "text:k@1",
+          route.letter.replace("<p>k</p>", "<p>kk</p>"),
+        ],
+        [
+          "a composition restarted over 30 ms",
+          composeAfter("over"),
+          composed,
+          "text:a@1",
+          composed.replace("<p>a</p>", "<p>ak</p>"),
+        ],
+        [
+          "a composition restarted under 30 ms",
+          composeAfter("under"),
+          composed,
+          "text:a@1",
+          composed.replace("<p>a</p>", "<p>ak</p>"),
+        ],
+        [
+          "control: Enter",
+          enter,
+          route.enter,
+          "element:paragraph@0",
+          route.enter.replace("<p></p>", "<p>k</p>"),
+        ],
+        [
+          "control: a plain-text paste",
+          pasteText("Tq"),
+          route.pasteText,
+          "text:Tq@2",
+          route.pasteText.replace("Tq", "Tqk"),
+        ],
+        [
+          "control: an HTML paste",
+          pasteHtml("<p>Hq</p>"),
+          route.pasteHtml,
+          "text:Hq@2",
+          route.pasteHtml.replace("Hq", "Hqk"),
+        ],
+        [
+          "control: Image",
+          imageButton,
+          route.image,
+          "element:paragraph@1",
+          route.image.replace("<img />", "<img />k"),
+        ],
+      ];
+      for (const [name, action, write, caret, typed] of cells) {
+        test(name, async () => {
+          await expectEdit({
+            stored: route.stored,
+            place,
+            action,
+            write,
+            caret,
+            typed,
+            source: "U1",
+          });
+        });
+      }
     });
   }
 });
