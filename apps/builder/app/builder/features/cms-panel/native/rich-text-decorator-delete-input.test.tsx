@@ -74,13 +74,20 @@ const unidentifiedThen =
     await beforeInputOnly(inputType)();
   };
 
-/** A real press on the `nth` rule. */
+/**
+ * The time a press holds the button down, in ms. A person's press holds it
+ * for longer than this, so the page's selection change from the button
+ * going down is delivered before the button comes up, as it is for a person.
+ */
+const PRESS_HOLD = 100;
+
+/** A real press on the `nth` rule, held as a person holds it. */
 const pressRule =
   (nth: number): Step =>
   async () => {
     const rule = editable()!.querySelectorAll<HTMLElement>("hr")[nth];
     expect(rule, "a rule").toBeDefined();
-    await userEvent.click(rule);
+    await userEvent.click(rule, { delay: PRESS_HOLD } as never);
     await settle();
   };
 

@@ -147,3 +147,29 @@ K8, 16.17, check 3, D15, T81.4, U1, U2: a plain arrow from the edge of a block's
 | `__snapshots__/rich-text-line-grid-walks-rtl.json` (grids-c)                                        | `QBR-Left-5`                                                                                                                                                                                   | caret `element:listitem@2`, typed `<ul><li>פא</li><li><blockquote><p>קבג</p></blockquote><br />k<hr /></li><li>נו</li></ul>`                         | caret `element:listitem@3`, typed `<ul><li>פא</li><li><blockquote><p>קבג</p></blockquote><br /><hr />k</li><li>נו</li></ul>`                                                                                                                                                                                                             | K8, as above. Not one of Task 2's listed cells                                                                                                                         |
 
 The left-to-right nine-shape grid, `base-walks-rule`, the Shift walk grids (`-grid-shift-nowait-*`) and every other existing test and snapshot cell are as they were.
+
+## Task 14 audit
+
+The list was checked against `git diff c12a456c0 f52a77021` for every file that exists at `<base>`. Snapshot cells were compared by key, old against new. Changed cells per snapshot, and the entries above that account for them:
+
+| Snapshot                               | Changed cells | Added cells | Entries                                                                                                                    |
+| -------------------------------------- | ------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `rich-text-line-grid-1510-mirror.json` | 0             | 5           | Task 5, U8 (the five `L\|...\|quote\|start\|0\|bs` cells)                                                                  |
+| `rich-text-line-grid-1510-quote.json`  | 0             | 7           | Task 5, U8 (the seven `R\|quote\|...\|end\|0\|del` cells)                                                                  |
+| `rich-text-line-grid-meeting.json`     | 1             | 0           | Task 7, T9 (`QB el1 Bulleted list`)                                                                                        |
+| `rich-text-line-grid-walks-rtl.json`   | 2             | 0           | Task 11, K8 (`BR-Left-5`, `QBR-Left-5`)                                                                                    |
+| `rich-text-line-grid-points.json`      | 16            | 0           | Task 5 (6 Bulleted list), Task 6 (10 Divider)                                                                              |
+| `rich-text-line-grid-unreached.json`   | 9             | 0           | Task 5 (3 Bulleted list, 1 Numbered list), Task 6 (5 Divider)                                                              |
+| `rich-text-line-grid-node.json`        | 54            | 0           | Task 9 (30 rule cells, 16 image cells, 2 image `for real` Bulleted list), Task 6 (2 `for real` Divider), Task 11 (4 `ime`) |
+
+Every other file that exists at `<base>` and changed is covered: the handler-order table (Tasks 5, 8, 10), `rich-text-line-deletes.test.tsx` (Task 5), `rich-text-line-paste.test.tsx`, `rich-text-line-toolbar.test.tsx` (Tasks 5, 6, 9, U11), `rich-text-line-readback.test.tsx` (Task 9), `rich-text-line-walks.test.tsx`, `rich-text-line-node-selection.test.tsx` and `rich-text-line-composition.test.tsx` (Task 11).
+
+Changes to a file that exists at `<base>` and are not a changed expectation:
+
+- `rich-text-line-composition.test.tsx`, "T83: the page composing with no composition key holds the read-back" (both cells): a set-up step, the page's caret collapsed at the field's start before the press, and an assertion that the page's caret stands there after it. Added with Task 11's change of the same two cells (T81.4: the composition starts at the twin caret); the test's own comment gives the reason.
+- `rich-text-line-test-kit.tsx`: `EditCase.placeWrites`, an opt-in for a place that made an edit of its own. No existing case sets it.
+- `rich-text-line-cells-1510.ts` (`differenceOf` takes the cell) and `rich-text-line-cells-1510-checks.ts` (passes it): the U8 class listed under Task 5.
+- `rich-text-line-lexical.node.test.ts`: tests added only (Task 8's, and Task 14's four on a node selection's deletes, `$setBlocksType` and `$toggleLink`); no existing assertion changed.
+- `apps/builder/vitest.config.ts` (outside this directory): the projects the new decorator files run in; no test's expectation.
+
+Entries above whose test or cell does not exist at `<base>` (they record a change between R2 tasks, for the P records, not a change to a test of `<base>`): Task 6's `rich-text-decorator-cells-edge-carets.ts` row, the section on the held press, and Task 11's `rich-text-decorator-edge-carets.test.tsx` route row.
