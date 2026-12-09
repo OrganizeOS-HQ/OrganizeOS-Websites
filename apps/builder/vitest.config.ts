@@ -81,7 +81,8 @@ const serverProject = {
 // two projects collect one file. The line rules' tests run as seven more
 // projects for the same reason: the assertion files in three (lines,
 // lines-b for its slowest files, lines-c for the next two) and the grids in
-// five (grids-a to grids-e).
+// five (grids-a to grids-e). R2's decorator tests run as one more project
+// (decorators), which the rich-text project excludes by their prefix.
 const cmsPanelTests =
   "app/builder/features/{cms-panel,organizeos-panel}/**/*.{test,spec}.{ts,tsx}";
 const richTextTests =
@@ -92,6 +93,8 @@ const richTextSweeps = [
 ];
 const richTextLineTests =
   "app/builder/features/cms-panel/native/rich-text-line-*.{test,spec}.{ts,tsx}";
+const richTextDecoratorTests =
+  "app/builder/features/cms-panel/native/rich-text-decorator-*.{test,spec}.{ts,tsx}";
 const richTextLineGrids = [
   "app/builder/features/cms-panel/native/rich-text-line-grid-*.{test,spec}.{ts,tsx}",
   "app/builder/features/cms-panel/native/rich-text-line-clicks.{test,spec}.{ts,tsx}",
@@ -187,7 +190,7 @@ const projects = [
     "core",
     "builder-cms-rich-text",
     [richTextTests],
-    [...richTextSweeps, richTextLineTests],
+    [...richTextSweeps, richTextLineTests, richTextDecoratorTests],
     [richTextNet]
   ),
   browserProject(
@@ -217,6 +220,14 @@ const projects = [
     "core",
     "builder-cms-rich-text-lines-c",
     richTextLineTestsC,
+    [],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-decorators",
+    [richTextDecoratorTests],
     [],
     [richTextNet],
     pinnedTextRendering
