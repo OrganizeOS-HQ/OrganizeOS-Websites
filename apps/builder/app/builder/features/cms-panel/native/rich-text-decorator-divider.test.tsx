@@ -963,7 +963,7 @@ const CELLS: Cell[] = [
 ];
 
 describe("T2, F6: Divider splits up to the root at the caret", () => {
-  test("every cell of Task 2 Step 5 is here once", () => {
+  test("control: every cell of Task 2 Step 5 is here once", () => {
     expect(CELLS).toHaveLength(89);
     const ids = CELLS.map((one) => `${one.container} | ${one.how}`);
     expect(new Set(ids).size).toBe(ids.length);
@@ -991,7 +991,8 @@ describe("T2, F6: Divider splits up to the root at the caret", () => {
 // as at a caret in a quote's empty last paragraph (T2, U5): the paragraph
 // stays, the rule goes after the split container, and no empty item, quote
 // or list copy is left. The twin shapes, with the empty paragraph stored,
-// are controls: the same write with no stored rule.
+// give the same write with no stored rule, but `<base>` drops that empty
+// paragraph (U5), so they are not controls; none in this block is.
 type RuleEndCell = {
   name: string;
   stored: string;
@@ -1000,7 +1001,13 @@ type RuleEndCell = {
   write: string;
   caret: string;
   typed: string;
-  by: "control" | "T2, U1, U5" | "T2, U1, U4" | "T2, U1, U5, U6";
+  by:
+    | "control"
+    | "T2, U1, U5"
+    | "T2, U1, U4"
+    | "T2, U1, U5, U6"
+    | "T2, U5"
+    | "T2, U1, O5";
 };
 
 const QX = (inner: string) => `<blockquote>${inner}</blockquote>`;
@@ -1055,7 +1062,7 @@ const RULE_END_CELLS: RuleEndCell[] = [
     caret: "text:Nw@0",
     typed:
       "<ul><li>Pw</li><li><blockquote><p>X1w</p><p></p></blockquote></li></ul><hr /><ul><li>kNw</li></ul>",
-    by: "control",
+    by: "T2, U5",
   },
   {
     name: "a root quote",
@@ -1090,7 +1097,7 @@ const RULE_END_CELLS: RuleEndCell[] = [
     caret: "text:Nw@0",
     typed:
       "<p>Pw</p><blockquote><p>X1w</p><p></p></blockquote><hr /><p>kNw</p>",
-    by: "control",
+    by: "T2, U5",
   },
   {
     name: "a heading first in a root quote",
@@ -1200,7 +1207,7 @@ const RULE_END_CELLS: RuleEndCell[] = [
     caret: "element:paragraph@0",
     typed:
       "<p>Pw</p><blockquote><p>X1w</p><hr /></blockquote><hr /><blockquote><p>k</p><hr /></blockquote><p>Nw</p>",
-    by: "control",
+    by: "T2, U1, O5",
   },
 ];
 

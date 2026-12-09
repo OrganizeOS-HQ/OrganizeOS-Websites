@@ -1821,7 +1821,7 @@ export const TOOLBAR_CELLS: ToolbarCell[] = [
     write: null,
     caret: "node:horizontalrule",
     same: "write",
-    by: "control",
+    by: "U11",
   },
   {
     container: "rule in root, last",
@@ -1859,7 +1859,7 @@ export const TOOLBAR_CELLS: ToolbarCell[] = [
     write: null,
     caret: "node:horizontalrule",
     same: "write",
-    by: "control",
+    by: "U11",
   },
   {
     container: "rule in root, two rules, the first",
@@ -1895,7 +1895,7 @@ export const TOOLBAR_CELLS: ToolbarCell[] = [
     write: null,
     caret: "node:horizontalrule",
     same: "write",
-    by: "control",
+    by: "U11",
   },
   {
     container: "rule in quote, last",
@@ -1931,7 +1931,7 @@ export const TOOLBAR_CELLS: ToolbarCell[] = [
     write: null,
     caret: "node:cms-figure",
     same: "write",
-    by: "control",
+    by: "U11",
   },
   {
     container: "figure in root, last",
@@ -1973,7 +1973,7 @@ export const TOOLBAR_CELLS: ToolbarCell[] = [
     write: null,
     caret: "node:cms-figure",
     same: "write",
-    by: "control",
+    by: "U11",
   },
   {
     container: "figure in root, a rule after",

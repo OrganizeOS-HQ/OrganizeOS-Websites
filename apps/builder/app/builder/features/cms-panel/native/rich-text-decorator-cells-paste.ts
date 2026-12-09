@@ -890,7 +890,8 @@ export const FIGURE_CELLS: PasteCell[] = [
 /**
  * U1: a collapsed caret with no text place (Task 5's routes): a paste acts
  * in a new paragraph made there; a paste that inserts nothing makes none.
- * `<base>` meets it: controls.
+ * `<base>` meets it: controls, except the plain one-line paste at the end of
+ * content that ends with a rule (its undo does not restore the state before).
  */
 export const CARET_CELLS: PasteCell[] = [
   ...cell(
@@ -956,13 +957,22 @@ export const CARET_CELLS: PasteCell[] = [
       empty: [null, "element:root@0"],
     }
   ),
-].map((entry) =>
-  "route" in entry.select && entry.select.route === "press then Backspace"
-    ? {
-        ...entry,
-        placeWrites: true,
-        fixedPoint:
-          entry.stored === "<hr>" && entry.write === null ? false : undefined,
-      }
-    : entry
-);
+]
+  .map((entry) =>
+    // `<base>`'s undo of this one paste does not restore the state before: U1's
+    // single undo step is R2's, so it is not a control
+    entry.name === "editor.focus() on content that ends with a rule" &&
+    entry.paste === "plain one line"
+      ? { ...entry, by: "U1" }
+      : entry
+  )
+  .map((entry) =>
+    "route" in entry.select && entry.select.route === "press then Backspace"
+      ? {
+          ...entry,
+          placeWrites: true,
+          fixedPoint:
+            entry.stored === "<hr>" && entry.write === null ? false : undefined,
+        }
+      : entry
+  );
