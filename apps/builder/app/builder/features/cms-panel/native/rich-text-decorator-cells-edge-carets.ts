@@ -11,6 +11,8 @@ export type PressCell = {
   stored: string;
   write: string;
   caret: string;
+  /** The caret after U3's three presses, where it is not `caret`. */
+  caretAfterThreePresses?: string;
   typed: string;
 };
 
@@ -87,7 +89,12 @@ export const PRESS_CELLS: PressCell[] = [
     container: "lined RT",
     stored: "<ul><li>Pw</li><li><hr>T1w</li><li>Nw</li></ul>",
     write: "<ul><li>Pw</li><li>T1w</li><li>Nw</li></ul>",
-    caret: "element:listitem@0",
+    // at `<base>` and here, with the press held as a person holds it: one
+    // press leaves the page with no selection, so the page's selection
+    // change after Backspace is read back into the text; after U3's three
+    // presses the page's selection already stands at the item's start
+    caret: "text:T1w@0",
+    caretAfterThreePresses: "element:listitem@0",
     typed: "<ul><li>Pw</li><li>kT1w</li><li>Nw</li></ul>",
   },
   {
