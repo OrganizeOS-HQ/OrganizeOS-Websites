@@ -2,6 +2,7 @@
 import { $isHorizontalRuleNode } from "@lexical/react/LexicalHorizontalRuleNode";
 import { $isQuoteNode } from "@lexical/rich-text";
 import {
+  $addUpdateTag,
   $createNodeSelection,
   $createRangeSelection,
   $getEditor,
@@ -294,14 +295,55 @@ export const $headPathOverNodeSelection = () => {
   return true;
 };
 
-/** Typed or composed text lands directly after a selected node, which stays (D15). */
+/**
+ * K8, D15: whether the selection is rules node-selected outside a lined
+ * container, where typed and composed text land at the twin caret.
+ */
+const $rulesSelectedInOrdinaryContent = () => {
+  const selection = $getSelection();
+  if ($isNodeSelection(selection) === false) {
+    return false;
+  }
+  const nodes = selection.getNodes();
+  return (
+    nodes.length > 0 &&
+    nodes.every(
+      (node) =>
+        $isHorizontalRuleNode(node) &&
+        isLinedContainer(node.getParent()) === false
+    )
+  );
+};
+
+/**
+ * K8, D15, U1, U2: with rules node-selected outside a lined container, the
+ * twin caret (directly after the last in document order) becomes the
+ * selection, and where it has no text place a new paragraph is made there
+ * for the text; the rules stay. False when the selection is not such.
+ */
+const $twinCaretForText = () => {
+  if ($rulesSelectedInOrdinaryContent() === false) {
+    return false;
+  }
+  $selectTwinCaret("caret");
+  $paragraphAtCaretWithNoTextPlace();
+  return true;
+};
+
+/** Typed or composed text lands directly after a selected node, which stays (D15, K8). */
 export const $typeIntoLine = (payload: unknown): boolean => {
   if ($hasMark(HEAD_PATH_TAG)) {
     return false;
   }
   // a drop carries a data transfer: it is a paste
-  if (typeof payload === "string") {
+  if (typeof payload === "string" && $twinCaretForText() === false) {
     $nodeSelectionIntoLine(false, true);
+  }
+  // U1 (T81.4): a composition that starts on the point after a rule with no
+  // text place (where the composition's start moved the caret) composes in
+  // a new paragraph made there, in the composition's own first update
+  if (typeof payload === "string" && $getEditor().isComposing()) {
+    $paragraphAtCaretWithNoTextPlace();
   }
   return false;
 };
@@ -621,9 +663,47 @@ export const registerLineInputListener = (editor: LexicalEditor) => {
     // compositionstart handler changes anything; the state before is the
     // person's, before the two point moves below
     const before = editor.getEditorState();
+    moveToTwinCaret();
     moveBeforeLeadingLink();
     composeForward();
     rememberCompositionStart(editor, before);
+  };
+  // K8, D15 (T81.4): a composition started with a rule node-selected
+  // composes at the twin caret, as a typed letter lands there: the caret is
+  // set there before Lexical's own compositionstart handler reads the
+  // selection (a point move; an empty line D18 makes for it is merged into
+  // the history's current step). Where the twin caret has no text place
+  // (U1) the caret stays on the point after the rule and the composition's
+  // own first update makes the paragraph there
+  const moveToTwinCaret = () => {
+    const $rulesSelected = () => {
+      const selection = $getSelection();
+      return (
+        $isNodeSelection(selection) &&
+        selection.getNodes().length > 0 &&
+        selection.getNodes().every(isBlockDecorator) &&
+        selection
+          .getNodes()
+          .every(
+            (node) =>
+              $isHorizontalRuleNode(node) || isLinedContainer(node.getParent())
+          )
+      );
+    };
+    if (editor.getEditorState().read($rulesSelected) === false) {
+      return;
+    }
+    editor.update(
+      () => {
+        if ($rulesSelected() === false) {
+          return;
+        }
+        if ($selectTwinCaret("caret") === "caret in a new line") {
+          $addUpdateTag("history-merge");
+        }
+      },
+      { discrete: true }
+    );
   };
   // 16.20: a composition over a backward range composes as over the
   // forward range: the range's ends are swapped before Lexical's own
@@ -844,15 +924,18 @@ export const registerLineInputListener = (editor: LexicalEditor) => {
       if ($isNodeSelection(selection) === false) {
         return;
       }
-      const node = selection.getNodes().at(-1);
-      if (
-        node === undefined ||
-        isBlockDecorator(node) === false ||
-        isLinedContainer(node.getParent()) === false
-      ) {
-        return;
+      // K8, D15: in ordinary content too, at the twin caret
+      if ($twinCaretForText() === false) {
+        const node = selection.getNodes().at(-1);
+        if (
+          node === undefined ||
+          isBlockDecorator(node) === false ||
+          isLinedContainer(node.getParent()) === false
+        ) {
+          return;
+        }
+        $nodeSelectionIntoLine(false, true);
       }
-      $nodeSelectionIntoLine(false, true);
       const range = $getSelection();
       if ($isRangeSelection(range)) {
         range.insertText(event.data ?? "");

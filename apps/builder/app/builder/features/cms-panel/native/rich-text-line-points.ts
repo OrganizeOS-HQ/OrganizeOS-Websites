@@ -1,5 +1,6 @@
 // The point resolver, the selection-change step, the caret-line mark, the after-commit check, the empty-line sweep and the arrow steps.
 import { $isListItemNode } from "@lexical/list";
+import { $isHorizontalRuleNode } from "@lexical/react/LexicalHorizontalRuleNode";
 import { $isQuoteNode } from "@lexical/rich-text";
 import { $isParentElementRTL } from "@lexical/selection";
 import { $dfs, $findMatchingParent, mergeRegister } from "@lexical/utils";
@@ -934,6 +935,61 @@ const $sidesDiffer = (first: LexicalNode, last: LexicalNode = first) => {
   return before !== null && after !== null && before !== after;
 };
 
+/**
+ * K8, 16.17: the direction of the content directly before (`before`) or
+ * after a node outside a lined container, read at the edge of the block
+ * beside it (a list's or a quote's own text included): null where that side
+ * has no content, or a rule or a figure.
+ */
+const $directionBeside = (node: LexicalNode, before: boolean) => {
+  const sibling = before ? node.getPreviousSibling() : node.getNextSibling();
+  if (sibling === null || isBlockDecorator(sibling)) {
+    return null;
+  }
+  const edge = $isElementNode(sibling)
+    ? ((before ? sibling.getLastDescendant() : sibling.getFirstDescendant()) ??
+      sibling)
+    : sibling;
+  for (let at: LexicalNode | null = edge; at !== null; at = at.getParent()) {
+    if (
+      $isElementNode(at) &&
+      at.isInline() === false &&
+      at.getDirection() !== null
+    ) {
+      return at.getDirection();
+    }
+  }
+  return null;
+};
+
+/**
+ * K8 (check 3): the rule a plain arrow from a collapsed caret reaches in
+ * ordinary content: the caret at the edge of its block's content (a link's
+ * text is its block's text), or of a list or a quote at whose edge that
+ * block stands, with a rule directly beside it in the key's direction.
+ * Null otherwise.
+ */
+const $ruleBesideCaret = (selection: RangeSelection, isBackward: boolean) => {
+  if (selection.isCollapsed() === false) {
+    return null;
+  }
+  const point = selection.anchor;
+  for (
+    let at: LexicalNode | null = point.getNode();
+    at !== null && $isRootNode(at) === false;
+    at = at.getParent()
+  ) {
+    if ($atContentEdge(point, at, isBackward) === false) {
+      return null;
+    }
+    const beside = isBackward ? at.getPreviousSibling() : at.getNextSibling();
+    if (beside !== null) {
+      return $isHorizontalRuleNode(beside) ? beside : null;
+    }
+  }
+  return null;
+};
+
 const $arrowMovesBackward = (isLeftKey: boolean, byFocus = false) => {
   const selection = $getSelection();
   let isRtl = false;
@@ -961,6 +1017,16 @@ const $arrowMovesBackward = (isLeftKey: boolean, byFocus = false) => {
     const last = nodes.at(-1);
     if (first === undefined || last === undefined) {
       return isLeftKey;
+    }
+    // 16.17: in ordinary content the same rule, by the content beside the
+    // node
+    if (isLinedContainer(first.getParent()) === false) {
+      const before = $directionBeside(first, true);
+      const after = $directionBeside(last, false);
+      if (before !== null && after !== null && before !== after) {
+        return isLeftKey;
+      }
+      return isLeftKey !== ((before ?? after) === "rtl");
     }
     if ($sidesDiffer(first, last)) {
       return isLeftKey;
@@ -1271,11 +1337,51 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
   // whether the last key pressed in the field held Shift (a pointer press
   // is no key step)
   let shiftStep = false;
+  // K8: the direction memory of this editor: the rule a plain arrow step
+  // selected, the key of that step, and whether the step moved backward.
+  // Set in the step's own update; any other key, a press, a blur, an edit
+  // event and a selection other than that rule alone clear it
+  let ruleStep: {
+    rule: NodeKey;
+    isLeftKey: boolean;
+    isBackward: boolean;
+  } | null = null;
+  const forgetRuleStep = () => {
+    ruleStep = null;
+  };
+  const isPlainArrow = (event: KeyboardEvent) =>
+    (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+    event.shiftKey === false &&
+    event.altKey === false &&
+    event.ctrlKey === false &&
+    event.metaKey === false;
   const onStepKey = (event: KeyboardEvent) => {
     shiftStep = event.shiftKey;
+    if (isPlainArrow(event) === false) {
+      forgetRuleStep();
+    }
   };
   const onStepPointer = () => {
     shiftStep = false;
+    forgetRuleStep();
+  };
+  const ruleStepEvents = [
+    "focusout",
+    "beforeinput",
+    "paste",
+    "cut",
+    "drop",
+    "compositionstart",
+  ] as const;
+  // the memory read off the selection it was set for: that rule, alone and
+  // node-selected
+  const $ruleStepFor = (selection: BaseSelection | null) => {
+    const step = ruleStep;
+    if (step === null || $isNodeSelection(selection) === false) {
+      return null;
+    }
+    const nodes = selection.getNodes();
+    return nodes.length === 1 && nodes[0].getKey() === step.rule ? step : null;
   };
   // T75: a Shift step whose page end lands in a decorator at the place the
   // focus already held has not moved (Chrome's Home from beside a leading
@@ -1525,25 +1631,39 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
     }
     return false;
   };
-  // an arrow off a node-selected rule in a lined container steps beside
-  // it and resolves the point there (5.3)
+  // an arrow off a node-selected rule steps beside it and resolves the
+  // point there (5.3), in a lined container as in ordinary content (K8,
+  // 16.17). K8: after a step onto the rule, the same key continues that
+  // step's motion and the other key reverses it
   const arrowOffSelectedNode = (
     event: KeyboardEvent,
     isLeftKey: boolean
   ): boolean => {
-    const isBackward = $arrowMovesBackward(isLeftKey);
+    const selection = $getSelection();
+    const step = $ruleStepFor(selection);
+    forgetRuleStep();
+    const isBackward =
+      step === null
+        ? $arrowMovesBackward(isLeftKey)
+        : step.isLeftKey === isLeftKey
+          ? step.isBackward
+          : step.isBackward === false;
     if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
       return false;
     }
-    const selection = $getSelection();
     if ($isNodeSelection(selection) === false) {
       return false;
     }
-    const node = selection.getNodes().at(isBackward ? 0 : -1);
+    const nodes = selection.getNodes();
+    const node = nodes.at(isBackward ? 0 : -1);
+    if (node === undefined || isBlockDecorator(node) === false) {
+      return false;
+    }
+    // ordinary content: one rule (a figure is the field's image rule, and
+    // several nodes keep Lexical's own step)
     if (
-      node === undefined ||
-      isBlockDecorator(node) === false ||
-      isLinedContainer(node.getParent()) === false
+      isLinedContainer(node.getParent()) === false &&
+      ($isHorizontalRuleNode(node) === false || nodes.length > 1)
     ) {
       return false;
     }
@@ -1594,20 +1714,26 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
       return true;
     }
     // B: from the edge of a block's text toward a rule directly beside
-    // the block, the arrow node-selects the rule
+    // the block, the arrow node-selects the rule; in ordinary content too,
+    // in either direction of text and from a link's edge (K8, check 3)
     if (event.shiftKey === false && selection.isCollapsed()) {
       const edge = $childAtEdge(isBackward);
-      const rule =
+      const besideLine =
         edge === null
           ? null
           : isBackward
             ? edge.child.getPreviousSibling()
             : edge.child.getNextSibling();
-      if (isBlockDecorator(rule)) {
+      const rule = isBlockDecorator(besideLine)
+        ? besideLine
+        : $ruleBesideCaret(selection, isBackward);
+      if (rule !== null) {
         event.preventDefault();
         const nodes = $createNodeSelection();
         nodes.add(rule.getKey());
         $setSelection(nodes);
+        // K8: the step's motion, kept for the next key
+        ruleStep = { rule: rule.getKey(), isLeftKey, isBackward };
         return true;
       }
     }
@@ -1798,6 +1924,10 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
           root?.addEventListener("keydown", onStepKey, true);
           previous?.removeEventListener("pointerdown", onStepPointer, true);
           root?.addEventListener("pointerdown", onStepPointer, true);
+          for (const type of ruleStepEvents) {
+            previous?.removeEventListener(type, forgetRuleStep, true);
+            root?.addEventListener(type, forgetRuleStep, true);
+          }
           previous?.removeEventListener(
             "compositionstart",
             onCompositionStart,
@@ -1850,6 +1980,16 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
           root?.addEventListener("pointerdown", onShiftPress, true);
           root?.addEventListener("mousedown", onShiftMouseDown, true);
         }),
+        // K8: a selection other than the stepped-onto rule alone clears the
+        // direction memory
+        editor.registerUpdateListener(({ editorState }) => {
+          if (
+            ruleStep !== null &&
+            editorState.read(() => $ruleStepFor($getSelection())) === null
+          ) {
+            forgetRuleStep();
+          }
+        }),
         // 16.23: kept lines go at the commit that ends a composition
         (() => {
           let composing = isComposingAtPage(editor);
@@ -1876,6 +2016,7 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
         () => {
           emptiedLines.delete(editor);
           pasteHeldLines.delete(editor);
+          forgetRuleStep();
         }
       ),
   };
