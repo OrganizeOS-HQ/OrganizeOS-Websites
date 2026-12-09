@@ -79,8 +79,9 @@ const serverProject = {
 // tests, its generated sweeps, and everything else in the two panels. A file
 // joins a project by its name; scripts/check-every-test-runs.mjs fails when
 // two projects collect one file. The line rules' tests run as seven more
-// projects for the same reason: the assertion files in two (lines, and
-// lines-b for its slowest files) and the grids in five (grids-a to grids-e).
+// projects for the same reason: the assertion files in three (lines,
+// lines-b for its slowest files, lines-c for the next two) and the grids in
+// five (grids-a to grids-e).
 const cmsPanelTests =
   "app/builder/features/{cms-panel,organizeos-panel}/**/*.{test,spec}.{ts,tsx}";
 const richTextTests =
@@ -100,6 +101,12 @@ const richTextLineGrids = [
 // The slowest line assertion files run as the lines-b project; the lines
 // project excludes them, so no file is in two projects (Task 25).
 const richTextLineTestsB = ["press", "readback", "walks"].map(
+  (name) =>
+    `app/builder/features/cms-panel/native/rich-text-line-${name}.{test,spec}.{ts,tsx}`
+);
+// The composition and toolbar files run as the lines-c project, so the lines
+// leg keeps room under its bound (R2, Task 1).
+const richTextLineTestsC = ["composition", "toolbar"].map(
   (name) =>
     `app/builder/features/cms-panel/native/rich-text-line-${name}.{test,spec}.{ts,tsx}`
 );
@@ -194,7 +201,7 @@ const projects = [
     "core",
     "builder-cms-rich-text-lines",
     [richTextLineTests],
-    [...richTextLineGrids, ...richTextLineTestsB],
+    [...richTextLineGrids, ...richTextLineTestsB, ...richTextLineTestsC],
     [richTextNet],
     pinnedTextRendering
   ),
@@ -202,6 +209,14 @@ const projects = [
     "core",
     "builder-cms-rich-text-lines-b",
     richTextLineTestsB,
+    [],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-lines-c",
+    richTextLineTestsC,
     [],
     [richTextNet],
     pinnedTextRendering
