@@ -946,7 +946,7 @@ const $liftBlocksOutOfTextBlock = (block: ElementNode) => {
   }
 };
 
-/** Text or a line break: a line's own content (an image is not). */
+/** Text, a line break or an inline image: a line's own content. */
 const $isLineLeaf = (node: LexicalNode) =>
   $isTextNode(node) || $isLineBreakNode(node) || $isCmsImageNode(node);
 

@@ -339,3 +339,248 @@ export const IMAGE_TYPING_CELLS: ImageTypingCell[] = [
     caret: "text:kT2w@1",
   },
 ];
+
+/**
+ * K8, U1, the edge-caret row (after the independent check): an arrow
+ * pressed again after the step onto a rule with no text place beyond it
+ * in the key's direction. The second press leaves the caret on the point
+ * beyond the rule, as at `<base>`; a third press of the same key goes on
+ * to the next text beyond the caret's container, or stays where the
+ * content has none; the other key steps back onto the rule. A letter typed
+ * at that point goes in a new paragraph made there (U1).
+ */
+export type NoTextPlaceArrowCell = {
+  name: string;
+  stored: string;
+  /** Where the walk starts: the end (or `offset`) of a word, or a press on the rule. */
+  from: { word: string; offset?: number } | "press";
+  /** The keys pressed before the measured one, each with the caret it leaves. */
+  path: Array<{ key: "ArrowLeft" | "ArrowRight"; caret: string }>;
+  key: "ArrowLeft" | "ArrowRight";
+  caret: string;
+  /** The value after a letter typed once the key, undo and redo are done. */
+  typed: string;
+  control?: true;
+};
+
+const R = "ArrowRight" as const;
+const L = "ArrowLeft" as const;
+const RULE = "node:horizontalrule";
+const HE = "אבג";
+const QUOTE_LAST = "<blockquote><p>X1w</p><hr></blockquote><p>Nw</p>";
+const QUOTE_IN_ITEM =
+  "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr></blockquote></li><li>Nw</li></ul>";
+const steps = (key: "ArrowLeft" | "ArrowRight", ...carets: string[]) =>
+  carets.map((caret) => ({ key, caret }));
+
+export const NO_TEXT_PLACE_ARROW_CELLS: NoTextPlaceArrowCell[] = [
+  // the second press
+  {
+    name: "rule last at the root, from T0w's end: ArrowRight again",
+    stored: "<p>T0w</p><hr>",
+    from: { word: "T0w" },
+    path: steps(R, RULE),
+    key: R,
+    caret: "element:root@2",
+    typed: "<p>T0w</p><hr /><p>k</p>",
+    control: true,
+  },
+  {
+    name: "rule last at the root, the rule pressed: ArrowRight",
+    stored: "<p>T0w</p><hr>",
+    from: "press",
+    path: [],
+    key: R,
+    caret: "element:root@2",
+    typed: "<p>T0w</p><hr /><p>k</p>",
+    control: true,
+  },
+  {
+    name: "rule last after two paragraphs, from T1w's end: ArrowRight again",
+    stored: "<p>T0w</p><p>T1w</p><hr>",
+    from: { word: "T1w" },
+    path: steps(R, RULE),
+    key: R,
+    caret: "element:root@3",
+    typed: "<p>T0w</p><p>T1w</p><hr /><p>k</p>",
+    control: true,
+  },
+  {
+    name: "rule last after a list, from Pw's end: ArrowRight again",
+    stored: "<ul><li>Pw</li></ul><hr>",
+    from: { word: "Pw" },
+    path: steps(R, RULE),
+    key: R,
+    caret: "element:root@2",
+    typed: "<ul><li>Pw</li></ul><hr /><p>k</p>",
+  },
+  {
+    name: "two rules last, from T0w's end: ArrowRight past both",
+    stored: "<p>T0w</p><hr><hr>",
+    from: { word: "T0w" },
+    path: steps(R, RULE, "element:root@2", RULE),
+    key: R,
+    caret: "element:root@3",
+    typed: "<p>T0w</p><hr /><hr /><p>k</p>",
+    control: true,
+  },
+  {
+    name: "rule first at the root, from T1w's start: ArrowLeft again",
+    stored: "<hr><p>T1w</p>",
+    from: { word: "T1w", offset: 0 },
+    path: steps(L, RULE),
+    key: L,
+    caret: "element:root@0",
+    typed: "<p>k</p><hr /><p>T1w</p>",
+    control: true,
+  },
+  {
+    name: "rule first at the root, the rule pressed: ArrowLeft",
+    stored: "<hr><p>T1w</p>",
+    from: "press",
+    path: [],
+    key: L,
+    caret: "element:root@0",
+    typed: "<p>k</p><hr /><p>T1w</p>",
+    control: true,
+  },
+  {
+    name: "rule last in a quote, from X1w's end: ArrowRight again",
+    stored: QUOTE_LAST,
+    from: { word: "X1w" },
+    path: steps(R, RULE),
+    key: R,
+    caret: "element:quote@2",
+    typed: "<blockquote><p>X1w</p><hr /><p>k</p></blockquote><p>Nw</p>",
+  },
+  {
+    name: "right-to-left, rule last at the root, from the word's end: ArrowLeft again",
+    stored: `<p dir="rtl">${HE}</p><hr>`,
+    from: { word: HE },
+    path: steps(L, RULE),
+    key: L,
+    caret: "element:root@2",
+    typed: `<p>${HE}</p><hr /><p>k</p>`,
+  },
+  {
+    name: "right-to-left, rule first at the root, from the word's start: ArrowRight again",
+    stored: `<hr><p dir="rtl">${HE}</p>`,
+    from: { word: HE, offset: 0 },
+    path: steps(R, RULE),
+    key: R,
+    caret: "element:root@0",
+    typed: `<p>k</p><hr /><p>${HE}</p>`,
+  },
+  // the third press of the same key
+  {
+    name: "rule last at the root, from T0w's end: ArrowRight a third time",
+    stored: "<p>T0w</p><hr>",
+    from: { word: "T0w" },
+    path: steps(R, RULE, "element:root@2"),
+    key: R,
+    caret: "element:root@2",
+    typed: "<p>T0w</p><hr /><p>k</p>",
+  },
+  {
+    name: "two rules last, from T0w's end: ArrowRight once more past both",
+    stored: "<p>T0w</p><hr><hr>",
+    from: { word: "T0w" },
+    path: steps(R, RULE, "element:root@2", RULE, "element:root@3"),
+    key: R,
+    caret: "element:root@3",
+    typed: "<p>T0w</p><hr /><hr /><p>k</p>",
+  },
+  {
+    name: "rule first at the root, from T1w's start: ArrowLeft a third time",
+    stored: "<hr><p>T1w</p>",
+    from: { word: "T1w", offset: 0 },
+    path: steps(L, RULE, "element:root@0"),
+    key: L,
+    caret: "element:root@0",
+    typed: "<p>k</p><hr /><p>T1w</p>",
+    control: true,
+  },
+  {
+    name: "rule last in a quote, from X1w's end: ArrowRight a third time",
+    stored: QUOTE_LAST,
+    from: { word: "X1w" },
+    path: steps(R, RULE, "element:quote@2"),
+    key: R,
+    caret: "text:Nw@0",
+    typed: "<blockquote><p>X1w</p><hr /></blockquote><p>kNw</p>",
+  },
+  {
+    name: "rule last in a quote in an item, from X1w's end: ArrowRight a third time",
+    stored: QUOTE_IN_ITEM,
+    from: { word: "X1w" },
+    path: steps(R, RULE, "element:quote@2"),
+    key: R,
+    caret: "text:Nw@0",
+    typed:
+      "<ul><li>Pw</li><li><blockquote><p>X1w</p><hr /></blockquote></li><li>kNw</li></ul>",
+  },
+  {
+    name: "right-to-left, rule last at the root, from the word's end: ArrowLeft a third time",
+    stored: `<p dir="rtl">${HE}</p><hr>`,
+    from: { word: HE },
+    path: steps(L, RULE, "element:root@2"),
+    key: L,
+    caret: "element:root@2",
+    typed: `<p>${HE}</p><hr /><p>k</p>`,
+  },
+  {
+    name: "right-to-left, rule first at the root, from the word's start: ArrowRight a third time",
+    stored: `<hr><p dir="rtl">${HE}</p>`,
+    from: { word: HE, offset: 0 },
+    path: steps(R, RULE, "element:root@0"),
+    key: R,
+    caret: "element:root@0",
+    typed: `<p>k</p><hr /><p>${HE}</p>`,
+  },
+  // the other key
+  {
+    name: "rule last at the root, from T0w's end: ArrowRight twice, then ArrowLeft",
+    stored: "<p>T0w</p><hr>",
+    from: { word: "T0w" },
+    path: steps(R, RULE, "element:root@2"),
+    key: L,
+    caret: RULE,
+    typed: "<p>T0w</p><hr /><p>k</p>",
+  },
+  {
+    name: "rule first at the root, from T1w's start: ArrowLeft twice, then ArrowRight",
+    stored: "<hr><p>T1w</p>",
+    from: { word: "T1w", offset: 0 },
+    path: steps(L, RULE, "element:root@0"),
+    key: R,
+    caret: RULE,
+    typed: "<hr /><p>kT1w</p>",
+  },
+  {
+    name: "rule last in a quote, from X1w's end: ArrowRight twice, then ArrowLeft",
+    stored: QUOTE_LAST,
+    from: { word: "X1w" },
+    path: steps(R, RULE, "element:quote@2"),
+    key: L,
+    caret: RULE,
+    typed: "<blockquote><p>X1w</p><hr /><p>k</p></blockquote><p>Nw</p>",
+  },
+  {
+    name: "right-to-left, rule last at the root, from the word's end: ArrowLeft twice, then ArrowRight",
+    stored: `<p dir="rtl">${HE}</p><hr>`,
+    from: { word: HE },
+    path: steps(L, RULE, "element:root@2"),
+    key: R,
+    caret: RULE,
+    typed: `<p>${HE}</p><hr /><p>k</p>`,
+  },
+  {
+    name: "right-to-left, rule first at the root, from the word's start: ArrowRight twice, then ArrowLeft",
+    stored: `<hr><p dir="rtl">${HE}</p>`,
+    from: { word: HE, offset: 0 },
+    path: steps(R, RULE, "element:root@0"),
+    key: L,
+    caret: RULE,
+    typed: `<hr /><p>k${HE}</p>`,
+  },
+];

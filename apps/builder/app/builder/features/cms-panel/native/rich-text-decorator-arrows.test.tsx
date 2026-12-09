@@ -7,6 +7,7 @@
 // Every cell goes through `expectEdit`; a cell `<base>` already meets is
 // titled a control.
 import { describe, expect, test } from "vitest";
+import { userEvent } from "@vitest/browser/context";
 import {
   at,
   caretKey,
@@ -15,10 +16,13 @@ import {
   type Step,
   then,
 } from "./rich-text-line-test-kit";
+import { editable, settle } from "./rich-text-test-harness";
 import {
   ARROW_CONTAINERS,
   isRtl,
   isStepControl,
+  NO_TEXT_PLACE_ARROW_CELLS,
+  type NoTextPlaceArrowCell,
   SIDES,
 } from "./rich-text-decorator-cells-arrows";
 
@@ -100,5 +104,42 @@ describe("K8: an arrow onto a rule, then the same key or the other key", () => {
         }
       }
     }
+  }
+});
+
+/**
+ * The time a press holds the button down, in ms. A person's press holds it
+ * for longer than this, so the page's selection change from the button
+ * going down is delivered before the button comes up, as it is for a person.
+ */
+const PRESS_HOLD = 100;
+
+/** The walk to the measured key, each step's caret checked. */
+const walkOf = (cell: NoTextPlaceArrowCell): Step =>
+  then(
+    cell.from === "press"
+      ? then(async () => {
+          const rule = editable()!.querySelector<HTMLElement>("hr");
+          expect(rule, "a rule").not.toBeNull();
+          await userEvent.click(rule!, { delay: PRESS_HOLD } as never);
+          await settle();
+        }, expectCaret("node:horizontalrule"))
+      : at(cell.from.word, cell.from.offset),
+    ...cell.path.flatMap((step) => [arrow(step.key), expectCaret(step.caret)])
+  );
+
+describe("K8, U1: an arrow again from a rule with no text place beyond it", () => {
+  for (const cell of NO_TEXT_PLACE_ARROW_CELLS) {
+    test(`${cell.control === true ? "control: " : ""}${cell.name}`, async () => {
+      await expectEdit({
+        stored: cell.stored,
+        place: walkOf(cell),
+        action: arrow(cell.key),
+        write: null,
+        caret: cell.caret,
+        typed: cell.typed,
+        source: "K8, U1, the edge-caret row",
+      });
+    });
   }
 });

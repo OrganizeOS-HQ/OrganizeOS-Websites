@@ -356,24 +356,12 @@ export const $resolveLinedPoints = (create: boolean, depth = 0): boolean => {
 type Place = { key: NodeKey; offset: number; type: "text" | "element" };
 
 /**
- * The place a point on `parent` at `offset` takes in the block beside it:
- * the block at the point (its start), else the block directly before it
- * (its end); a block is any non-inline element, a line included. Null with
- * no such block. Reads only.
+ * The first (or, `atEnd`, the last) text place of a block: its first
+ * (last) text, else the element point at the start (end) of the deepest
+ * block element on that edge. Reads only.
  */
-const $placeInBlockBeside = (
-  parent: ElementNode,
-  offset: number
-): Place | null => {
-  const isBlock = (node: LexicalNode | null): node is ElementNode =>
-    $isElementNode(node) && node.isInline() === false;
-  const at = parent.getChildAtIndex(offset);
-  const before = offset > 0 ? parent.getChildAtIndex(offset - 1) : null;
-  const atEnd = isBlock(at) === false;
-  let block = isBlock(at) ? at : isBlock(before) ? before : undefined;
-  if (block === undefined) {
-    return null;
-  }
+const $textPlaceAtEdgeOf = (start: ElementNode, atEnd: boolean): Place => {
+  let block = start;
   for (;;) {
     const child: LexicalNode | null = atEnd
       ? block.getLastChild()
@@ -395,6 +383,25 @@ const $placeInBlockBeside = (
       type: "element",
     };
   }
+};
+
+/**
+ * The place a point on `parent` at `offset` takes in the block beside it:
+ * the block at the point (its start), else the block directly before it
+ * (its end); a block is any non-inline element, a line included. Null with
+ * no such block. Reads only.
+ */
+const $placeInBlockBeside = (
+  parent: ElementNode,
+  offset: number
+): Place | null => {
+  const isBlock = (node: LexicalNode | null): node is ElementNode =>
+    $isElementNode(node) && node.isInline() === false;
+  const at = parent.getChildAtIndex(offset);
+  const before = offset > 0 ? parent.getChildAtIndex(offset - 1) : null;
+  const atEnd = isBlock(at) === false;
+  const block = isBlock(at) ? at : isBlock(before) ? before : undefined;
+  return block === undefined ? null : $textPlaceAtEdgeOf(block, atEnd);
 };
 
 /**
@@ -988,6 +995,64 @@ const $ruleBesideCaret = (selection: RangeSelection, isBackward: boolean) => {
     }
   }
   return null;
+};
+
+/**
+ * K8, U1, the edge-caret row: where a plain arrow goes from a collapsed
+ * caret with no text place (`$isCaretWithNoTextPlace`). The direction is
+ * the one a step off the rule or figure beside the caret takes (16.17: by
+ * the content beside it, Lexical's own rule where the two sides differ).
+ * Toward a rule or figure directly beside the caret, that node; away from
+ * it, the first node or text place beyond the caret's container that way,
+ * or "stay" where the content has none. Null where the caret is not such.
+ * Reads only.
+ */
+const $arrowFromNoTextPlace = (
+  selection: RangeSelection,
+  isLeftKey: boolean
+):
+  | { node: LexicalNode; isBackward: boolean }
+  | { place: Place }
+  | "stay"
+  | null => {
+  if ($isCaretWithNoTextPlace() === false) {
+    return null;
+  }
+  const parent = selection.anchor.getNode() as ElementNode;
+  const offset = selection.anchor.offset;
+  const atPoint = parent.getChildAtIndex(offset);
+  const beforePoint = offset > 0 ? parent.getChildAtIndex(offset - 1) : null;
+  const node = isBlockDecorator(beforePoint) ? beforePoint : atPoint;
+  if (node === null) {
+    return null;
+  }
+  const before = $directionBeside(node, true);
+  const after = $directionBeside(node, false);
+  const isBackward =
+    before !== null && after !== null && before !== after
+      ? isLeftKey
+      : isLeftKey !== ((before ?? after) === "rtl");
+  const toward = isBackward ? beforePoint : atPoint;
+  if (isBlockDecorator(toward)) {
+    return { node: toward, isBackward };
+  }
+  if (toward !== null) {
+    return null;
+  }
+  for (
+    let at: LexicalNode = parent;
+    $isRootNode(at) === false;
+    at = at.getParentOrThrow()
+  ) {
+    const beyond = isBackward ? at.getPreviousSibling() : at.getNextSibling();
+    if (isBlockDecorator(beyond)) {
+      return { node: beyond, isBackward };
+    }
+    if ($isElementNode(beyond)) {
+      return { place: $textPlaceAtEdgeOf(beyond, isBackward) };
+    }
+  }
+  return "stay";
 };
 
 const $arrowMovesBackward = (isLeftKey: boolean, byFocus = false) => {
@@ -1673,6 +1738,9 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
       return false;
     }
     event.preventDefault();
+    const beside = isBackward
+      ? node.getPreviousSibling()
+      : node.getNextSibling();
     if (isBackward) {
       node.selectPrevious();
     } else {
@@ -1680,9 +1748,16 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
     }
     // T29.3: a block beside the rule (a quote, a heading) takes the caret at
     // its text edge, the one caret D18 names there, as the Shift step's
-    // focus does; Lexical's step leaves an element point on the block
+    // focus does; Lexical's step leaves an element point on the block. A
+    // point on the rule's own parent (no block beside the rule on that
+    // side) stays there (U1, the edge-caret row)
     const moved = $getSelection();
-    if ($isRangeSelection(moved) && moved.anchor.type === "element") {
+    if (
+      $isRangeSelection(moved) &&
+      moved.anchor.type === "element" &&
+      beside !== null &&
+      moved.anchor.getNode().is(beside)
+    ) {
       const edge = $textEdgeOfBlock(moved.anchor.getNode(), isBackward);
       if (edge !== null) {
         const offset = isBackward ? edge.getTextContentSize() : 0;
@@ -1722,6 +1797,40 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
     // the block, the arrow node-selects the rule; in ordinary content too,
     // in either direction of text and from a link's edge (K8, check 3)
     if (event.shiftKey === false && selection.isCollapsed()) {
+      // K8, U1: from a caret with no text place the arrow selects the node
+      // beside it that way, else goes on to what lies beyond the caret's
+      // container, and stays where the content has nothing more
+      const beyond = $arrowFromNoTextPlace(selection, isLeftKey);
+      if (beyond === "stay") {
+        event.preventDefault();
+        return true;
+      }
+      if (beyond !== null && "node" in beyond) {
+        event.preventDefault();
+        const nodes = $createNodeSelection();
+        nodes.add(beyond.node.getKey());
+        $setSelection(nodes);
+        if ($isHorizontalRuleNode(beyond.node)) {
+          // K8: the step's motion, kept for the next key
+          ruleStep = {
+            rule: beyond.node.getKey(),
+            isLeftKey,
+            isBackward: beyond.isBackward,
+          };
+        }
+        return true;
+      }
+      if (beyond !== null) {
+        event.preventDefault();
+        const { key, offset, type } = beyond.place;
+        selection.anchor.set(key, offset, type);
+        selection.focus.set(key, offset, type);
+        const edited = isEdit();
+        if ($resolveLinedPoints(true) && edited === false) {
+          $addUpdateTag("history-merge");
+        }
+        return true;
+      }
       const edge = $childAtEdge(isBackward);
       const besideLine =
         edge === null
