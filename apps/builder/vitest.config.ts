@@ -81,8 +81,9 @@ const serverProject = {
 // two projects collect one file. The line rules' tests run as seven more
 // projects for the same reason: the assertion files in three (lines,
 // lines-b for its slowest files, lines-c for the next two) and the grids in
-// five (grids-a to grids-e). R2's decorator tests run as one more project
-// (decorators), which the rich-text project excludes by their prefix.
+// five (grids-a to grids-e). R2's decorator tests run as two more projects
+// (decorators, and decorators-b for the arrow files), which the rich-text
+// project excludes by their prefix.
 const cmsPanelTests =
   "app/builder/features/{cms-panel,organizeos-panel}/**/*.{test,spec}.{ts,tsx}";
 const richTextTests =
@@ -95,6 +96,10 @@ const richTextLineTests =
   "app/builder/features/cms-panel/native/rich-text-line-*.{test,spec}.{ts,tsx}";
 const richTextDecoratorTests =
   "app/builder/features/cms-panel/native/rich-text-decorator-*.{test,spec}.{ts,tsx}";
+// The arrow files run as the decorators-b project; the decorators project
+// excludes them, so no file is in two projects.
+const richTextDecoratorTestsB =
+  "app/builder/features/cms-panel/native/rich-text-decorator-arrows*.{test,spec}.{ts,tsx}";
 const richTextLineGrids = [
   "app/builder/features/cms-panel/native/rich-text-line-grid-*.{test,spec}.{ts,tsx}",
   "app/builder/features/cms-panel/native/rich-text-line-clicks.{test,spec}.{ts,tsx}",
@@ -228,6 +233,14 @@ const projects = [
     "core",
     "builder-cms-rich-text-decorators",
     [richTextDecoratorTests],
+    [richTextDecoratorTestsB],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-decorators-b",
+    [richTextDecoratorTestsB],
     [],
     [richTextNet],
     pinnedTextRendering

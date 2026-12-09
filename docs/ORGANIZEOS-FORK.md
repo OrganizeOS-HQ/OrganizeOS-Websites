@@ -351,8 +351,8 @@ can be merged with minimal conflict.
   nano-staged's `oxfmt --no-error-on-unmatched-pattern`, so a commit that stages
   only files the formatter ignores (this doc, under `docs/**`) passes the hook.
   `.github/workflows/main.yml`: one workflow, a `checks` job and a `tests` job
-  of twenty-one legs (the packages, the CLI, and one per builder Vitest project;
-  the CMS panels have twelve: `core-browser-builder-cms`,
+  of twenty-two legs (the packages, the CLI, and one per builder Vitest project;
+  the CMS panels have thirteen: `core-browser-builder-cms`,
   `core-browser-builder-cms-rich-text` for the rich-text field's tests,
   `core-browser-builder-cms-rich-text-sweeps` for its three generated sweeps,
   the two toolbar-over-corpus files and the fuzz file;
@@ -364,13 +364,15 @@ can be merged with minimal conflict.
   mount sweep and layout test, split by file so each leg stays under 400 s;
   and `core-browser-builder-cms-rich-text-decorators` for the decorator and
   caret tests (files named `rich-text-decorator-*`, which the rich-text
-  project excludes);
+  project excludes), with `core-browser-builder-cms-rich-text-decorators-b`
+  for its arrow files (`rich-text-decorator-arrows*`), split off so each leg
+  stays under 400 s;
   the line rules also add to `apps/builder/vitest.config.ts` the
   `grantClipboard` browser command (a test reads and writes the system
   clipboard), the setup file `rich-text-line-invariant-setup.ts` that the
   rich-text projects run (every test ends with the line invariant), and
-  `--font-render-hinting=none` in the eight line projects' and the decorators
-  project's Chromium launch, so
+  `--font-render-hinting=none` in the eight line projects' and the two
+  decorators projects' Chromium launch, so
   glyph widths match on every Linux machine),
   with no secret, environment or checkout ref, and checkouts that keep no
   token in the clone (`persist-credentials: false`); only its cli leg builds

@@ -158,7 +158,14 @@ const ROUTES: Route[] = [
   {
     name: "ArrowLeft from a right-to-left heading's start toward a root rule",
     stored: "<h3>אבג</h3><hr><h3>T2w</h3>",
-    place: then(at("אבג", 0), ...arrows("ArrowLeft", 4)),
+    // K8 (Task 11): the fourth press selects the rule, and the other key
+    // reverses that step
+    place: then(
+      at("אבג", 0),
+      ...arrows("ArrowLeft", 4),
+      expectCaret("node:horizontalrule"),
+      ...arrows("ArrowRight", 1)
+    ),
     placed: "text:אבג@3",
     cells: RTL_ROUTE,
   },
