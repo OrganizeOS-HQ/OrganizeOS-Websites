@@ -922,6 +922,20 @@ const $liftBlocksOutOfTextBlock = (block: ElementNode) => {
   }
 };
 
+/** Text or a line break: a line's own content (an image is not). */
+const $isLineLeaf = (node: LexicalNode) =>
+  $isTextNode(node) || $isLineBreakNode(node);
+
+/** Whether a paragraph or heading holds a block (`$liftBlocksOutOfTextBlock`). */
+const $holdsBlock = (block: ElementNode) =>
+  block
+    .getChildren()
+    .some(
+      (child) =>
+        ($isElementNode(child) || $isDecoratorNode(child)) &&
+        child.isInline() === false
+    );
+
 /** The node rules the read-only check runs too (`registerRichTextTransforms`). */
 const TransformsPlugin = ({ namespace }: { namespace: string }) => {
   const [editor] = useLexicalComposerContext();
@@ -1556,14 +1570,28 @@ const Toolbar = ({
           // T59 defect 2, T71.2: a rule the caret is kept by leaves the
           // paragraph the item became now, as the transform would at the
           // commit; the caret then stays beside it, not in the paragraph
-          // the transform removes (5.7, V16, D13). Beside a quote, a
-          // heading or a code block the head's result stands
+          // the transform removes (5.7, V16, D13)
           const isRule = at !== undefined && $isHorizontalRuleNode(at.node);
           let holder = at?.node.getParent();
           while (
             at !== undefined &&
             isRule &&
             ($isParagraphNode(holder) || $isHeadingNode(holder))
+          ) {
+            $liftBlocksOutOfTextBlock(holder);
+            holder = at.node.getParent();
+          }
+          // T9: a caret kept by text or a line break of a paragraph that
+          // also holds a quote, a heading or a code block is in the
+          // paragraph made of that line: the block leaves now, as the
+          // transform would at the commit, and the caret stays beside the
+          // text or the break
+          while (
+            at !== undefined &&
+            isRule === false &&
+            $isLineLeaf(at.node) &&
+            ($isParagraphNode(holder) || $isHeadingNode(holder)) &&
+            $holdsBlock(holder)
           ) {
             $liftBlocksOutOfTextBlock(holder);
             holder = at.node.getParent();

@@ -58,6 +58,18 @@ Divider at a collapsed caret splits up to the root at the caret, with no empty l
 
 No other cell of the grids, the 15.10 tables or any other existing test changed. 5.7's Divider rows (A1, A2, 15.8, the history lens's Divider at every caret of a block in a lined item) keep their R1 writes.
 
+## Task 7
+
+T9: after list off at an element caret in a lined item, directly after a quote, a heading or a code block and before a line that starts with a line break, the caret is in the paragraph that line became (at its start, before the break), and a letter typed next lands there. `<base>` left the caret on the root after that paragraph, and the letter made a new paragraph.
+
+| File                                                       | Test or cell           | Old                                                                                                        | New                                                                                                                        | Requirement |
+| ---------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `__snapshots__/rich-text-line-grid-meeting.json` (grids-a) | `QB el1 Bulleted list` | caret `element:root@3`, typed `<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><p>k</p><p>Nw</p>` | caret `element:paragraph@0`, typed `<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>k<br /></p><p>Nw</p>` (write unchanged) | T9          |
+
+The T9 cells at the root points beside a quote, a heading or a code block already had their caret in the converted block at Task 5's head (Task 5's mover); Task 7 pins them in `rich-text-decorator-converted.test.tsx` and changes no cell of `rich-text-line-grid-points.json`. T71.2's cells (list off at QR@2, RQ@0, RR@0, RR@1, RR@2, RT@0, TR@2) are open as O1 and not changed. T11's cells are all met at `<base>` (controls).
+
+No other cell of the grids, the 15.10 tables or any other existing test changed.
+
 ## Task 8
 
 A delete that arrives as `beforeinput` with no keydown (`deleteContentBackward`, `deleteContentForward`) runs as Backspace or Delete (F11), so a forward one removes one character (F10). No R1 delete test changed: the key commands' rows are as they were, and the keyless delete reaches them from the delete command Lexical dispatches for it.
