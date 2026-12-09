@@ -78,3 +78,14 @@ A delete that arrives as `beforeinput` with no keydown (`deleteContentBackward`,
 - `rich-text-line-lexical.node.test.ts`: one test added (Task 14 Step 3), "Backspace and Delete at a range are default-prevented; the outdent is the key's only". No existing assertion changed.
 
 No other existing test, grid cell or snapshot changed.
+
+## A press held as a person holds it (T12, U3)
+
+Not a requirement's change: a change to how R2's own edge-caret test presses a rule. Its press on a rule holds the button down for 100 ms. A press with no time between the button going down and coming up let the click's node selection commit before the page's selection change from the button going down was read, which a person's press does not do, and the caret after Backspace then depended on which came first. Held, the press gives one result in every run, at `<base>` (`c12a456c0`) as here.
+
+| File                                                              | Test or cell                                                                                          | Old                        | New                                                                                                              | Requirement                                                                                    |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `rich-text-decorator-cells-edge-carets.ts` (decorators, Task 5's) | `PRESS_CELLS` "lined RT", "control: a press selects the rule and Backspace removes it"                | caret `element:listitem@0` | caret `text:T1w@0` (write and typed unchanged)                                                                   | T12 as `<base>` does it for a held press; D1's same caret (a letter writes `kT1w` from either) |
+| `rich-text-decorator-cells-edge-carets.ts` (decorators, Task 5's) | `PRESS_CELLS` "lined RT", "U3: a second and a third press keep the rule selected, then Backspace ..." | caret `element:listitem@0` | unchanged, now `caretAfterThreePresses` (after the second press the page's selection stands at the item's start) | U3                                                                                             |
+
+No other press cell changed: every other cell gives its literal with the held press.
