@@ -145,6 +145,7 @@ import {
 } from "./rich-text-line-points";
 import { $rangeEndsIntoText } from "./rich-text-line-removal";
 import {
+  $paragraphChangesNothing,
   $quotedLineContent,
   $refuseBlockTypeOnLine,
   $refuseParagraphInQuote,
@@ -485,6 +486,11 @@ const setBlockType = (editor: LexicalEditor, block: BlockType) => {
     }
     if (block === "paragraph") {
       if ($refuseParagraphInQuote()) {
+        return;
+      }
+      // D19 (U11): Paragraph on paragraphs (a quote's paragraph) changes
+      // nothing, so it writes nothing
+      if ($paragraphChangesNothing(selection)) {
         return;
       }
       $unwrapQuoteLinesForParagraph(selection);
@@ -1986,6 +1992,19 @@ const $keepImagesOutOfLinks = (links: Set<LinkNode>) => {
 };
 
 /**
+ * The nodes Link would wrap (Lexical's `$toggleLink`, the selection's nodes)
+ * are all images or figures, which `$keepImagesOutOfLinks` takes out of the
+ * link again: such a Link changes nothing.
+ */
+const $linksOnlyImages = (selection: RangeSelection) => {
+  const nodes = selection.getNodes();
+  return (
+    nodes.length > 0 &&
+    nodes.every((node) => $isCmsImageNode(node) || $isCmsFigureNode(node))
+  );
+};
+
+/**
  * The inline image ending the caret's line (up to its next line break), when
  * the browser's End would stop before it: the caret's End moves past it.
  */
@@ -2564,6 +2583,11 @@ const ImageEditingPlugin = () => {
           // first (the removal step's placement), as the toggle reads only
           // text ends; a range that then holds nothing links nothing
           if ($rangeEndsIntoText(selection)) {
+            return true;
+          }
+          // D19 (U11): Link on nothing but images and figures changes
+          // nothing (no image stands in a link), so it writes nothing
+          if (payload !== null && $linksOnlyImages(selection)) {
             return true;
           }
           // the images the selection reaches, found before the toggle
