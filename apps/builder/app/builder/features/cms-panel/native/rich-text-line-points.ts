@@ -1365,9 +1365,10 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
     shiftStep = false;
     forgetRuleStep();
   };
+  // the other edit events clear it too; `beforeinput` does in
+  // `beforeKeyOrEdit`, the field's one root `beforeinput` listener here
   const ruleStepEvents = [
     "focusout",
-    "beforeinput",
     "paste",
     "cut",
     "drop",
@@ -1537,7 +1538,11 @@ export const pointRules = (editor: LexicalEditor, tracker?: EditTracker) => {
     "copy",
     "drop",
   ] as const;
-  const beforeKeyOrEdit = () => {
+  const beforeKeyOrEdit = (event: Event) => {
+    // K8: an edit event clears the direction memory
+    if (event.type === "beforeinput") {
+      forgetRuleStep();
+    }
     // the page's read-back applies to a range Lexical holds
     const rangeHeld = editor
       .getEditorState()
