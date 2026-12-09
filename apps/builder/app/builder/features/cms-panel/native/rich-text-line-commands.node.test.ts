@@ -175,6 +175,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         command: "DELETE_CHARACTER_COMMAND",
         priority: "CRITICAL",
         handlers: [
+          "deletes.withNoKey",
           "field.selectionIntoAdjacentBlocks",
           "nodeSelection.headPath",
           "deletes.noReorderingJoin",
@@ -217,6 +218,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         command: "DELETE_LINE_COMMAND",
         priority: "CRITICAL",
         handlers: [
+          "deletes.withNoKey",
           "field.selectionIntoAdjacentBlocks",
           "nodeSelection.headPath",
           "deletes.noReorderingJoin",

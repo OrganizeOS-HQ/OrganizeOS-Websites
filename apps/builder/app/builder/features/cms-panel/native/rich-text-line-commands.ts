@@ -51,6 +51,7 @@ import {
 } from "./rich-text-line-deletes";
 import { compositionStartChar } from "./rich-text-line-history";
 import {
+  $deleteWithNoKey,
   $headPathOnRemove,
   $nodeSelectionPaste,
   $pressOnSelectedRule,
@@ -111,6 +112,7 @@ export const LINE_HANDLER_IDS = [
   "deletes.nothingChanges", // 16.10's no-op path (check 5; Task 14 Step 1c)
   "deletes.noReorderingJoin", // 16.13's refusal (check 5; T14.7; Task 14 Step 1c)
   "deletes.emptyLineRuleBeforeOutdent", // T45.7: an empty line's rule before Lexical's outdent in a nested item
+  "deletes.withNoKey", // R2 Task 8, F10, F11: a delete that came as beforeinput with no keydown runs as Backspace or Delete
   "clipboard.writeCopyCut",
   "clipboard.dragStart",
   "history.compositionStartChar", // 451f20f04 LN 3844, registered by registerCompositionStep at the carry
@@ -267,6 +269,7 @@ export const COMMAND_ORDER: ReadonlyArray<CommandOrderRow> = [
     command: "DELETE_CHARACTER_COMMAND",
     priority: "CRITICAL",
     handlers: [
+      "deletes.withNoKey",
       "field.selectionIntoAdjacentBlocks",
       "nodeSelection.headPath",
       "deletes.noReorderingJoin",
@@ -309,6 +312,7 @@ export const COMMAND_ORDER: ReadonlyArray<CommandOrderRow> = [
     command: "DELETE_LINE_COMMAND",
     priority: "CRITICAL",
     handlers: [
+      "deletes.withNoKey",
       "field.selectionIntoAdjacentBlocks",
       "nodeSelection.headPath",
       "deletes.noReorderingJoin",
@@ -590,6 +594,8 @@ export const registerRichTextCommands = (
     "deletes.wordBesideRule": (payload) => $wordBesideRule(payload as boolean),
     "deletes.emptyLineRuleBeforeOutdent": (payload) =>
       $emptyLineRuleBeforeOutdent(payload as KeyboardEvent | null),
+    "deletes.withNoKey": (payload, command) =>
+      $deleteWithNoKey(command, payload),
     // the key rows carry the event; the delete commands their direction
     "deletes.rootBlockEdge": (payload, command) =>
       command === KEY_BACKSPACE_COMMAND || command === KEY_DELETE_COMMAND

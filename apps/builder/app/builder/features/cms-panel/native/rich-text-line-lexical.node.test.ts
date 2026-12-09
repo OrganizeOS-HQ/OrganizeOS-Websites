@@ -19,13 +19,19 @@ import {
   $isParagraphNode,
   $selectAll,
   $setSelection,
+  COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_EDITOR,
   createCommand,
   createEditor,
+  DELETE_CHARACTER_COMMAND,
   type EditorState,
+  KEY_BACKSPACE_COMMAND,
+  KEY_DELETE_COMMAND,
+  type LexicalCommand,
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
+  OUTDENT_CONTENT_COMMAND,
   TextNode,
 } from "lexical";
 import { $generateJSONFromSelectedNodes } from "@lexical/clipboard";
@@ -35,7 +41,7 @@ import {
   $isListItemNode,
   ListItemNode,
 } from "@lexical/list";
-import { $createQuoteNode } from "@lexical/rich-text";
+import { $createQuoteNode, registerRichText } from "@lexical/rich-text";
 import {
   $createHorizontalRuleNode,
   $isHorizontalRuleNode,
@@ -521,5 +527,85 @@ describe("Lexical 0.21.0 as the line rules read it (spec section 12)", () => {
       expect(before.anchor.isBefore(before.focus)).toBe(false);
       expect(before.focus.isBefore(before.anchor)).toBe(true);
     });
+  });
+
+  // R2 Task 8 (F11, Review focus 3): a Backspace or Delete keydown that
+  // Lexical's rich text handles is default-prevented, so no `beforeinput`
+  // follows it, and goes on as the character delete; the outdent at a
+  // nested item's start is the key's only, not the character delete's
+  test("Backspace and Delete at a range are default-prevented; the outdent is the key's only", () => {
+    const editor = fresh();
+    const off = registerRichText(editor);
+    const deletes: boolean[] = [];
+    let outdents = 0;
+    editor.registerCommand(
+      DELETE_CHARACTER_COMMAND,
+      (isBackward) => {
+        deletes.push(isBackward);
+        return true;
+      },
+      COMMAND_PRIORITY_CRITICAL
+    );
+    editor.registerCommand(
+      OUTDENT_CONTENT_COMMAND,
+      () => {
+        outdents += 1;
+        return true;
+      },
+      COMMAND_PRIORITY_CRITICAL
+    );
+    const keyDown = () =>
+      ({ target: null, preventDefault: vi.fn() }) as unknown as KeyboardEvent;
+    let text = "";
+    let nested = "";
+    write(editor, () => {
+      const word = $createTextNode("T0w");
+      const inner = $createTextNode("Mw");
+      const list = $createListNode("bullet").append(
+        $createListItemNode().append($createTextNode("Pw")),
+        $createListItemNode().append(
+          $createListNode("bullet").append($createListItemNode().append(inner))
+        )
+      );
+      $getRoot().clear().append($createParagraphNode().append(word), list);
+      text = word.getKey();
+      nested = inner.getKey();
+    });
+    /** The command dispatched with a caret in `key` at `offset`. */
+    const dispatchAt = <T>(
+      key: NodeKey,
+      offset: number,
+      command: LexicalCommand<T>,
+      payload: T
+    ) => {
+      let handled = false;
+      write(editor, () => {
+        $caret($getNodeByKey(key) as TextNode, offset);
+        handled = editor.dispatchCommand(command, payload);
+      });
+      return handled;
+    };
+
+    for (const [command, isBackward] of [
+      [KEY_BACKSPACE_COMMAND, true],
+      [KEY_DELETE_COMMAND, false],
+    ] as const) {
+      const event = keyDown();
+      expect(dispatchAt(text, 1, command, event)).toBe(true);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+      expect(deletes.at(-1)).toBe(isBackward);
+    }
+
+    const backspace = keyDown();
+    expect(dispatchAt(nested, 0, KEY_BACKSPACE_COMMAND, backspace)).toBe(true);
+    expect(backspace.preventDefault).toHaveBeenCalledTimes(1);
+    expect(outdents).toBe(1);
+    expect(deletes).toEqual([true, false]);
+    // the character delete Lexical dispatches for `deleteContentBackward`
+    // there does not outdent
+    expect(dispatchAt(nested, 0, DELETE_CHARACTER_COMMAND, true)).toBe(true);
+    expect(outdents).toBe(1);
+    expect(deletes).toEqual([true, false, true]);
+    off();
   });
 });

@@ -57,3 +57,12 @@ Divider at a collapsed caret splits up to the root at the caret, with no empty l
 | `__snapshots__/rich-text-line-grid-points.json` (grids-d)         | `RQ@0`, `RR@0`, `RT@0`, `TR@0`, `TRT@0` Divider                                                                                                                                                                                                                                                                  | `<ul><li>Pw</li><li></li></ul><hr />...` (an empty item before the rule)                                                                                                                                                                                       | `<ul><li>Pw</li></ul><hr />...` (no empty item; caret unchanged)                                                                                                                                                                                                 | T2, U5                                                               |
 
 No other cell of the grids, the 15.10 tables or any other existing test changed. 5.7's Divider rows (A1, A2, 15.8, the history lens's Divider at every caret of a block in a lined item) keep their R1 writes.
+
+## Task 8
+
+A delete that arrives as `beforeinput` with no keydown (`deleteContentBackward`, `deleteContentForward`) runs as Backspace or Delete (F11), so a forward one removes one character (F10). No R1 delete test changed: the key commands' rows are as they were, and the keyless delete reaches them from the delete command Lexical dispatches for it.
+
+- `rich-text-line-commands.node.test.ts`, "the handler order is the one this plan states": `deletes.withNoKey` first in the `DELETE_CHARACTER_COMMAND` and `DELETE_LINE_COMMAND` rows at `CRITICAL`. The plan's global constraint: a handler a task adds gets its place in `COMMAND_ORDER`.
+- `rich-text-line-lexical.node.test.ts`: one test added (Task 14 Step 3), "Backspace and Delete at a range are default-prevented; the outdent is the key's only". No existing assertion changed.
+
+No other existing test, grid cell or snapshot changed.

@@ -1,9 +1,11 @@
 // Node selections in a lined container, their handlers, and the line code's root input listeners.
+import { $isHorizontalRuleNode } from "@lexical/react/LexicalHorizontalRuleNode";
 import {
   $createNodeSelection,
   $createRangeSelection,
   $getEditor,
   $getNearestNodeFromDOMNode,
+  $getNodeByKey,
   $getSelection,
   $isElementNode,
   $isNodeSelection,
@@ -11,11 +13,15 @@ import {
   $isTextNode,
   $setSelection,
   CONTROLLED_TEXT_INSERTION_COMMAND,
+  DELETE_CHARACTER_COMMAND,
   DELETE_LINE_COMMAND,
   DELETE_WORD_COMMAND,
+  KEY_BACKSPACE_COMMAND,
+  KEY_DELETE_COMMAND,
   type LexicalCommand,
   type LexicalEditor,
   type LexicalNode,
+  type NodeKey,
   PASTE_COMMAND,
 } from "lexical";
 import { objectKlassEquals } from "@lexical/utils";
@@ -259,11 +265,81 @@ export const $headPathOnRemove = (
 };
 
 /**
+ * F10, F11: a delete that arrives as `beforeinput` with no keydown of its
+ * own (an input method, a virtual keyboard, a keydown read as
+ * `Unidentified`), held per editor while that event is dispatched: its
+ * direction and the caret it arrived at. `$deleteWithNoKey` reads it once.
+ */
+type KeylessDelete = {
+  event: InputEvent;
+  isBackward: boolean;
+  caret: { key: NodeKey; offset: number; type: "text" | "element" } | null;
+};
+
+const keylessDeletes = new WeakMap<LexicalEditor, KeylessDelete>();
+
+/** The key a keyless delete runs as: Backspace backward, Delete forward. */
+const deleteKey = (isBackward: boolean) =>
+  new KeyboardEvent("keydown", {
+    key: isBackward ? "Backspace" : "Delete",
+    cancelable: true,
+  });
+
+/**
+ * F10, F11: the delete command Lexical dispatches for a keyless delete
+ * (DELETE_CHARACTER backward for `deleteContentBackward`, DELETE_LINE
+ * forward for `deleteContentForward`) runs as Backspace or Delete does, from
+ * the caret the delete arrived at: every rule the field and Lexical have on
+ * the key runs (the outdent, the image removal, D9, U8, 16.10, 16.13, the
+ * deletes at a resolved caret), and a forward delete removes one character
+ * (F10). True when the key's handlers decided the delete.
+ */
+export const $deleteWithNoKey = (
+  command: LexicalCommand<unknown>,
+  payload: unknown
+): boolean => {
+  const editor = $getEditor();
+  const arriving = keylessDeletes.get(editor);
+  if (arriving === undefined) {
+    return false;
+  }
+  keylessDeletes.delete(editor);
+  const { event, isBackward, caret } = arriving;
+  if (
+    event.eventPhase === Event.NONE ||
+    payload !== isBackward ||
+    command !== (isBackward ? DELETE_CHARACTER_COMMAND : DELETE_LINE_COMMAND)
+  ) {
+    return false;
+  }
+  // Lexical places a collapsed selection on the event's target range
+  // first: the key acts at the caret the delete arrived at
+  const selection = $getSelection();
+  if (
+    caret !== null &&
+    $isRangeSelection(selection) &&
+    $getNodeByKey(caret.key) !== null &&
+    (selection.isCollapsed() === false ||
+      selection.anchor.key !== caret.key ||
+      selection.anchor.offset !== caret.offset ||
+      selection.anchor.type !== caret.type)
+  ) {
+    selection.anchor.set(caret.key, caret.offset, caret.type);
+    selection.focus.set(caret.key, caret.offset, caret.type);
+  }
+  return editor.dispatchCommand(
+    isBackward ? KEY_BACKSPACE_COMMAND : KEY_DELETE_COMMAND,
+    deleteKey(isBackward)
+  );
+};
+
+/**
  * The root's input listeners of the line code: its `beforeinput` handler
  * (typed text with a block node-selected in a lined container lands
  * directly after the node, which stays (D15); Lexical leaves text typed
  * over a node selection to the browser, so the field takes the
- * `beforeinput` first; and Safari's text replacement), and its
+ * `beforeinput` first; Safari's text replacement; and a delete with no
+ * keydown of its own, F10 and F11), and its
  * `compositionstart` handler (the move before a leading link, then
  * `rememberCompositionStart`, Task 20). Each is
  * created once per registration and follows the root: removed from the
@@ -413,7 +489,62 @@ export const registerLineInputListener = (editor: LexicalEditor) => {
       { discrete: true }
     );
   };
+  // F11: a keyless delete over a node selection that holds a rule runs as
+  // Backspace or Delete does (Lexical leaves a node selection to the
+  // browser); over a range, the delete command Lexical dispatches next runs
+  // as the key ($deleteWithNoKey). An image or figure selected alone keeps
+  // the field's own delete, and a delete during a composition is left as
+  // it is
+  const onKeylessDelete = (event: InputEvent, isBackward: boolean) => {
+    keylessDeletes.delete(editor);
+    if (
+      event.target !== event.currentTarget ||
+      editor.isComposing() ||
+      editor.isEditable() === false
+    ) {
+      return;
+    }
+    const arriving = editor.getEditorState().read(() => {
+      const selection = $getSelection();
+      if ($isNodeSelection(selection)) {
+        return selection.getNodes().some($isHorizontalRuleNode)
+          ? ("rule" as const)
+          : undefined;
+      }
+      if ($isRangeSelection(selection) === false) {
+        return;
+      }
+      const { anchor } = selection;
+      return {
+        caret: selection.isCollapsed()
+          ? { key: anchor.key, offset: anchor.offset, type: anchor.type }
+          : null,
+      };
+    });
+    if (arriving === "rule") {
+      const key = deleteKey(isBackward);
+      editor.dispatchCommand(
+        isBackward ? KEY_BACKSPACE_COMMAND : KEY_DELETE_COMMAND,
+        key
+      );
+      if (key.defaultPrevented) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
+    if (arriving !== undefined) {
+      keylessDeletes.set(editor, { event, isBackward, ...arriving });
+    }
+  };
   const onBeforeInput = (event: InputEvent) => {
+    if (
+      event.inputType === "deleteContentBackward" ||
+      event.inputType === "deleteContentForward"
+    ) {
+      onKeylessDelete(event, event.inputType === "deleteContentBackward");
+      return;
+    }
     // Safari's text replacement over a range: the controlled text
     // insertion, so the removal is marked like typed text (5.4)
     if (
@@ -468,6 +599,7 @@ export const registerLineInputListener = (editor: LexicalEditor) => {
   };
   // Lexical's cleanup calls the listener with (null, root)
   return editor.registerRootListener((root, previous) => {
+    keylessDeletes.delete(editor);
     previous?.removeEventListener("compositionstart", onCompositionStart, true);
     previous?.removeEventListener(
       "beforeinput",
