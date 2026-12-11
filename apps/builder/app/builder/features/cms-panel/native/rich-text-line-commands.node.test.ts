@@ -103,7 +103,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
       {
         command: "INSERT_HORIZONTAL_RULE_COMMAND",
         priority: "CRITICAL",
-        handlers: ["removal.mark", "toolbar.divider"],
+        handlers: ["toolbar.divider"],
       },
       {
         command: "PASTE_COMMAND",

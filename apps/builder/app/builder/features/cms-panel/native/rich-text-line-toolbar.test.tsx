@@ -1104,12 +1104,12 @@ describe("Divider: A1 and A2 for every block, the item-end click, a root quote (
       source: "check 2, A2",
     },
     {
-      name: "A4: over a range, the head's write",
+      name: "A4: over a range, at the range's start (U13)",
       stored: LI(`${QUOTE("Q0w")}T1w`),
       place: range("Q0w", 0, "T1w", 3),
       action: divider,
       write: `<ul><li>Pw</li></ul><hr /><ul><li>${QUOTE("Q0w")}T1w</li><li>Nw</li></ul>`,
-      source: "check 2, A4",
+      source: "check 2, A4; U13",
     },
     ...(
       [
@@ -1285,8 +1285,9 @@ describe("Divider at every caret of a block in a lined item (check 5, the histor
 });
 
 // R2, Task 6 (T2): Divider in a nested item of a lined item splits up to
-// the root at the caret with no empty list or item left; the head's write
-// (the fixture) stays for A4's ranges only
+// the root at the caret with no empty list or item left. A4's ranges: R2,
+// Task 6b (U13) acts at the range's start; the fixture's `<base>` value
+// stands for each cell U13 leaves unchanged, and A4_WRITES gives the others
 const A3_WRITES: Record<string, { write: string; caret: string }> = {
   "A3 QL L1w@0": {
     write: `<ul><li>Pw</li><li>${QUOTE("Q0w")}</li></ul><hr /><ul><li><ul><li>L1w</li></ul></li><li>Nw</li></ul>`,
@@ -1345,13 +1346,28 @@ describe("A3 (R2, T2): Divider in a nested item of a lined item splits up to the
   }
 });
 
-describe("A4: Divider over a range keeps the head's write (base-divider-a3a4)", () => {
+// U13: the A4 cells whose `<base>` rule is not at the range's start
+const A4_WRITES: Record<
+  string,
+  { write: string; calls: number; caret: string; typed: string }
+> = {
+  "A4 QTR whole": {
+    write:
+      "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>Q0w</p></blockquote>T1w<hr /></li><li>Nw</li></ul>",
+    calls: 1,
+    caret: "text:Q0w@0",
+    typed:
+      "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>kQ0w</p></blockquote>T1w<hr /></li><li>Nw</li></ul>",
+  },
+};
+
+describe("A4 (R2, U13): Divider over a range acts at the range's start (base-divider-a3a4)", () => {
   const base = dividerA3A4Json as Record<
     string,
     { write: string | null; calls: number; caret: string; typed: string }
   >;
-  for (const cell of dividerA3A4Cells().filter((one) =>
-    one.id.startsWith("A4")
+  for (const cell of dividerA3A4Cells().filter(
+    (one) => one.id.startsWith("A4") && A4_WRITES[one.id] === undefined
   )) {
     test(`${cell.id}: equals its fixture cell`, async () => {
       const fixture = base[cell.id];
@@ -1372,7 +1388,24 @@ describe("A4: Divider over a range keeps the head's write (base-divider-a3a4)", 
         action: cell.action,
         write: fixture.write,
         calls: fixture.calls,
-        source: "check 2, A3 and A4: the head's write",
+        source: "check 2, A4: the range's start (U13) as at <base>",
+      });
+    });
+  }
+  for (const cell of dividerA3A4Cells().filter(
+    (one) => A4_WRITES[one.id] !== undefined
+  )) {
+    test(`${cell.id}: the rule at the range's start (U13)`, async () => {
+      const expected = A4_WRITES[cell.id];
+      await expectEdit({
+        stored: cell.stored,
+        place: cell.place,
+        action: cell.action,
+        write: expected.write,
+        calls: expected.calls,
+        caret: expected.caret,
+        typed: expected.typed,
+        source: "U13, T2 (R2, Task 6b)",
       });
     });
   }
