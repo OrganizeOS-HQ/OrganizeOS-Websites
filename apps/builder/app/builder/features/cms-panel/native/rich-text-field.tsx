@@ -469,6 +469,31 @@ const useToolbarState = (editor: LexicalEditor) => {
   return state;
 };
 
+/**
+ * T9: what keeps an element point on a list item through Block type: the
+ * child before it (the point after that child), else the child at it (the
+ * point before that child), else nothing (an empty item). Undefined for
+ * any other point.
+ */
+const $keptByNodeBeside = (
+  point: PointType
+): { node?: LexicalNode; after: boolean } | undefined => {
+  if (point.type !== "element") {
+    return;
+  }
+  const item = point.getNode();
+  if ($isListItemNode(item) === false) {
+    return;
+  }
+  const before =
+    point.offset > 0 ? item.getChildAtIndex(point.offset - 1) : null;
+  if (before !== null) {
+    return { node: before, after: true };
+  }
+  const next = item.getChildAtIndex(point.offset);
+  return next === null ? { after: false } : { node: next, after: false };
+};
+
 const setBlockType = (editor: LexicalEditor, block: BlockType) => {
   editor.update(() => {
     // T3: at a node selection, at its twin caret; U1: nothing where it has
@@ -499,20 +524,56 @@ const setBlockType = (editor: LexicalEditor, block: BlockType) => {
       return;
     }
 
+    // T9: an element caret on a list item the command replaces is kept by
+    // the node beside it (the replacing block takes the item's children);
+    // the item's own removal would move it to the end of the item before
+    const kept = [selection.anchor, selection.focus].map((point) =>
+      $keptByNodeBeside(point)
+    );
+    const made: ElementNode[] = [];
     const before = $quotedLineContent();
     $setBlocksType(selection, () => {
-      switch (block) {
-        case "paragraph":
-          return $createParagraphNode();
-        case "quote":
-          return $createQuoteNode();
-        case "code":
-          return $createCodeNode();
-        default:
-          return $createHeadingNode(block);
-      }
+      const element = (() => {
+        switch (block) {
+          case "paragraph":
+            return $createParagraphNode();
+          case "quote":
+            return $createQuoteNode();
+          case "code":
+            return $createCodeNode();
+          default:
+            return $createHeadingNode(block);
+        }
+      })();
+      made.push(element);
+      return element;
     });
     $restoreLinesAfterBlockType(before);
+    const after = $getSelection();
+    if ($isRangeSelection(after)) {
+      for (const [index, point] of [after.anchor, after.focus].entries()) {
+        const at = kept[index];
+        if (at === undefined) {
+          continue;
+        }
+        // an empty item: the one block made in its place
+        const holder = at.node === undefined ? made[0] : at.node.getParent();
+        if (
+          (at.node === undefined && made.length !== 1) ||
+          $isElementNode(holder) === false ||
+          holder.isAttached() === false
+        ) {
+          continue;
+        }
+        point.set(
+          holder.getKey(),
+          at.node === undefined
+            ? 0
+            : at.node.getIndexWithinParent() + (at.after ? 1 : 0),
+          "element"
+        );
+      }
+    }
   });
   focusEditor(editor);
 };
