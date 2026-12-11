@@ -62,6 +62,11 @@ describe("the one registration of the field's and the line rules' handlers", () 
       },
       {
         command: "CLICK_COMMAND",
+        priority: "NORMAL",
+        handlers: ["nodeSelection.pressOnSelectedRule"],
+      },
+      {
+        command: "CLICK_COMMAND",
         priority: "LOW",
         handlers: ["points.clickAfterNodeSelection"],
       },
@@ -98,13 +103,14 @@ describe("the one registration of the field's and the line rules' handlers", () 
       {
         command: "INSERT_HORIZONTAL_RULE_COMMAND",
         priority: "CRITICAL",
-        handlers: ["removal.mark", "toolbar.divider"],
+        handlers: ["toolbar.divider"],
       },
       {
         command: "PASTE_COMMAND",
         priority: "CRITICAL",
         handlers: [
           "field.selectionIntoAdjacentBlocks",
+          "nodeSelection.pasteOfNothing",
           "field.caretBesideSelectedImage",
           "removal.mark",
           "nodeSelection.paste",
@@ -136,6 +142,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         handlers: [
           "field.selectionIntoAdjacentBlocks",
           "removal.nothingHeldKey",
+          "deletes.rootBlockEdge",
           "deletes.nothingChanges",
           "deletes.noReorderingJoin",
           "nodeSelection.headPath",
@@ -149,6 +156,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         handlers: [
           "field.selectionIntoAdjacentBlocks",
           "removal.nothingHeldKey",
+          "deletes.rootBlockEdge",
           "deletes.nothingChanges",
           "deletes.noReorderingJoin",
           "nodeSelection.headPath",
@@ -168,6 +176,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         command: "DELETE_CHARACTER_COMMAND",
         priority: "CRITICAL",
         handlers: [
+          "deletes.withNoKey",
           "field.selectionIntoAdjacentBlocks",
           "nodeSelection.headPath",
           "deletes.noReorderingJoin",
@@ -210,6 +219,7 @@ describe("the one registration of the field's and the line rules' handlers", () 
         command: "DELETE_LINE_COMMAND",
         priority: "CRITICAL",
         handlers: [
+          "deletes.withNoKey",
           "field.selectionIntoAdjacentBlocks",
           "nodeSelection.headPath",
           "deletes.noReorderingJoin",

@@ -145,6 +145,9 @@ jobs:
           - leg: builder core-browser-builder-cms-rich-text-lines-b
             project: core-browser-builder-cms-rich-text-lines-b
             browser: true
+          - leg: builder core-browser-builder-cms-rich-text-lines-c
+            project: core-browser-builder-cms-rich-text-lines-c
+            browser: true
           - leg: builder core-browser-builder-cms-rich-text-grids-a
             project: core-browser-builder-cms-rich-text-grids-a
             browser: true
@@ -159,6 +162,12 @@ jobs:
             browser: true
           - leg: builder core-browser-builder-cms-rich-text-grids-e
             project: core-browser-builder-cms-rich-text-grids-e
+            browser: true
+          - leg: builder core-browser-builder-cms-rich-text-decorators
+            project: core-browser-builder-cms-rich-text-decorators
+            browser: true
+          - leg: builder core-browser-builder-cms-rich-text-decorators-b
+            project: core-browser-builder-cms-rich-text-decorators-b
             browser: true
           - leg: builder app-browser-builder-shared
             project: app-browser-builder-shared

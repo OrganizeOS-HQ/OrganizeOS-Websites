@@ -317,12 +317,12 @@ const ROWS: Row[] = [
     source: "derived (D9); measured",
   },
   {
-    name: "D9 is R1's only in a lined container: a quote and a rule at the root keep the head's Delete",
+    name: "U8: a quote and a rule at the root, Delete at the quote's end removes the rule",
     stored: "<blockquote><p>Q0w</p></blockquote><hr><p>Nw</p>",
     place: at("Q0w"),
     action: del,
-    write: null,
-    source: "from M63; D9 (round 7), R2",
+    write: "<blockquote><p>Q0w</p></blockquote><p>Nw</p>",
+    source: "R2 U8 (was: from M63; D9 (round 7), the head's Delete)",
   },
   {
     name: "V5: a line break before a rule keeps (word form)",
@@ -606,13 +606,14 @@ const ROWS: Row[] = [
   // a code block or a heading in a root quote after a root rule is not
   // 16.10's shape: the head's delete (measured, <base> writes the same)
   {
-    name: "a code block in a root quote after a root rule, Backspace at its start",
+    name: "a code block in a root quote after a root rule, Backspace at its start: U8, the rule goes",
     stored: "<hr><blockquote><pre><code>C0w</code></pre></blockquote>",
     place: at("C0w", 0),
     action: backspace,
-    write: "<hr /><blockquote><p>C0w</p></blockquote>",
+    write: "<blockquote><pre><code>C0w</code></pre></blockquote>",
     caret: "text:C0w@0",
-    source: "measured: <base> writes the same",
+    source:
+      "R2 U8 (was: measured, <base> writes <hr /><blockquote><p>C0w</p></blockquote>)",
   },
   {
     name: "the same, word form",
@@ -951,16 +952,19 @@ describe("T33.6: an empty heading in a root quote after a root rule (P14-9)", ()
     });
     await settle();
   };
-  test("Backspace equals <base>'s write (the rule and the quote go; not a fixed point)", async () => {
+  test("Backspace removes the root rule (U8); the value handed out is <base>'s (no text: empty; not a fixed point)", async () => {
     await expectEdit({
       stored: "<hr><blockquote><h3></h3></blockquote>",
       place: headingStart,
       action: backspace,
-      // <base>'s write, recorded as a literal: the <base> equality (T33.6)
+      // <base>'s write, recorded as a literal (T33.6): a value with no text
+      // is handed out empty, so U8's write (the rule gone, the quote and
+      // its heading kept) hands out the same
       write: "",
-      caret: "element:paragraph@0",
+      caret: "element:heading@0",
       fixedPoint: false,
-      source: "T33.6 (P14-9): equal to <base>, not a fixed point",
+      source:
+        "R2 U8 (was T33.6 (P14-9): <base>'s caret element:paragraph@0, the rule and the quote gone)",
     });
   });
 });
@@ -1628,10 +1632,37 @@ const controlWrite = (cell: { child: string; twin: string; id: string }) => {
   return { write: put, calls: twin.calls, namedByF2: put !== base.write };
 };
 
+/**
+ * R2's U8 (K6, K7 at the root): Delete at a root quote's end and Backspace
+ * at its start, with a root rule beside the quote, remove the rule. It
+ * governs these cells' 16.10 result (`<base>` writes nothing there).
+ */
+const isU8Cell = (id: string) =>
+  /^(fwd\|R\|quote\|rule\|[^|]+\|del|bwd\|R\|quote\|rule\|[^|]+\|bs)$/.test(id);
+
 describe("16.10: a key whose delete changes nothing writes nothing (T11.6, T15.8)", () => {
   for (const cell of keyChangesNothingCells) {
     const twin = KEY_CHANGES_NOTHING[cell.twin];
     const base = KEY_CHANGES_NOTHING[cell.id];
+    if (isU8Cell(cell.id)) {
+      test(`${cell.id}: U8, the rule beside the root quote goes`, async () => {
+        await expectEdit({
+          stored: cell.stored,
+          place: cell.place,
+          action: cell.action,
+          // the stored value with its rule taken out, bold in a link written
+          // as the field writes it (SHORT_CHILD)
+          write: short(cell.stored)
+            .replace("<hr />", "")
+            .replace(
+              /<a><strong>Zw<\/strong><\/a>|<strong><a>Zw<\/a><\/strong>/,
+              SHORT_CHILD.linkBold
+            ),
+          source: "R2 U8; was check 5, 16.10",
+        });
+      });
+      continue;
+    }
     if (twin.calls === 0) {
       test(`${cell.id}: none, as the twin`, async () => {
         let depth: ReturnType<typeof undoDepth> | undefined;

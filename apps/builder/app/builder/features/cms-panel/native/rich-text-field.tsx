@@ -16,6 +16,7 @@ import {
 } from "react";
 import {
   $copyNode,
+  $addUpdateTag,
   $createNodeSelection,
   $createParagraphNode,
   $createTextNode,
@@ -116,7 +117,13 @@ import {
   registerCompositionStep,
 } from "./rich-text-line-history";
 import { $isCmsLineNode } from "./rich-text-line-node";
-import { registerLineInputListener } from "./rich-text-line-node-selection";
+import {
+  $nodeSelectionKeys,
+  $selectNodesAgain,
+  $selectTwinCaret,
+  $twinCaretNodeToRead,
+  registerLineInputListener,
+} from "./rich-text-line-node-selection";
 import {
   $unwrapLines,
   registerLineTransforms,
@@ -128,6 +135,7 @@ import {
 } from "./rich-text-line-paste";
 import {
   $caretOffEmptyLine,
+  $isCaretWithNoTextPlace,
   $pointIntoAdjacentBlock,
   $resolveLinedPoints,
   focusEditor,
@@ -137,6 +145,7 @@ import {
 } from "./rich-text-line-points";
 import { $rangeEndsIntoText } from "./rich-text-line-removal";
 import {
+  $paragraphChangesNothing,
   $quotedLineContent,
   $refuseBlockTypeOnLine,
   $refuseParagraphInQuote,
@@ -420,20 +429,26 @@ const useToolbarState = (editor: LexicalEditor) => {
   useEffect(() => {
     const read = () => {
       const selection = $getSelection();
-      if ($isRangeSelection(selection) === false) {
+      // T3: at a node selection the toolbar shows its twin caret's state
+      const twin = $twinCaretNodeToRead();
+      if ($isRangeSelection(selection) === false && twin === null) {
         return;
       }
-      const anchor = selection.anchor.getNode();
+      const anchor = twin ?? (selection as RangeSelection).anchor.getNode();
+      const hasFormat = (type: TextFormatType) =>
+        $isRangeSelection(selection)
+          ? selection.hasFormat(type)
+          : $isTextNode(anchor) && anchor.hasFormat(type);
       const list = $findMatchingParent(anchor, $isListNode) as ListNode | null;
       const listType = list?.getListType();
       setState({
         block: blockTypeOf(anchor),
         list:
           listType === "bullet" || listType === "number" ? listType : undefined,
-        bold: selection.hasFormat("bold"),
-        italic: selection.hasFormat("italic"),
-        underline: selection.hasFormat("underline"),
-        strikethrough: selection.hasFormat("strikethrough"),
+        bold: hasFormat("bold"),
+        italic: hasFormat("italic"),
+        underline: hasFormat("underline"),
+        strikethrough: hasFormat("strikethrough"),
         link: findLink(anchor) !== null,
       });
     };
@@ -454,8 +469,38 @@ const useToolbarState = (editor: LexicalEditor) => {
   return state;
 };
 
+/**
+ * T9: what keeps an element point on a list item through Block type: the
+ * child before it (the point after that child), else the child at it (the
+ * point before that child), else nothing (an empty item). Undefined for
+ * any other point.
+ */
+const $keptByNodeBeside = (
+  point: PointType
+): { node?: LexicalNode; after: boolean } | undefined => {
+  if (point.type !== "element") {
+    return;
+  }
+  const item = point.getNode();
+  if ($isListItemNode(item) === false) {
+    return;
+  }
+  const before =
+    point.offset > 0 ? item.getChildAtIndex(point.offset - 1) : null;
+  if (before !== null) {
+    return { node: before, after: true };
+  }
+  const next = item.getChildAtIndex(point.offset);
+  return next === null ? { after: false } : { node: next, after: false };
+};
+
 const setBlockType = (editor: LexicalEditor, block: BlockType) => {
   editor.update(() => {
+    // T3: at a node selection, at its twin caret; U1: nothing where it has
+    // no text place
+    if ($selectTwinCaret("keep") === "no text place") {
+      return;
+    }
     const selection = $getSelection();
     if ($isRangeSelection(selection) === false) {
       return;
@@ -468,26 +513,67 @@ const setBlockType = (editor: LexicalEditor, block: BlockType) => {
       if ($refuseParagraphInQuote()) {
         return;
       }
+      // D19 (U11): Paragraph on paragraphs (a quote's paragraph) changes
+      // nothing, so it writes nothing
+      if ($paragraphChangesNothing(selection)) {
+        return;
+      }
       $unwrapQuoteLinesForParagraph(selection);
     }
     if ($refuseBlockTypeOnLine(block, $nestingOf)) {
       return;
     }
 
+    // T9: an element caret on a list item the command replaces is kept by
+    // the node beside it (the replacing block takes the item's children);
+    // the item's own removal would move it to the end of the item before
+    const kept = [selection.anchor, selection.focus].map((point) =>
+      $keptByNodeBeside(point)
+    );
+    const made: ElementNode[] = [];
     const before = $quotedLineContent();
     $setBlocksType(selection, () => {
-      switch (block) {
-        case "paragraph":
-          return $createParagraphNode();
-        case "quote":
-          return $createQuoteNode();
-        case "code":
-          return $createCodeNode();
-        default:
-          return $createHeadingNode(block);
-      }
+      const element = (() => {
+        switch (block) {
+          case "paragraph":
+            return $createParagraphNode();
+          case "quote":
+            return $createQuoteNode();
+          case "code":
+            return $createCodeNode();
+          default:
+            return $createHeadingNode(block);
+        }
+      })();
+      made.push(element);
+      return element;
     });
     $restoreLinesAfterBlockType(before);
+    const after = $getSelection();
+    if ($isRangeSelection(after)) {
+      for (const [index, point] of [after.anchor, after.focus].entries()) {
+        const at = kept[index];
+        if (at === undefined) {
+          continue;
+        }
+        // an empty item: the one block made in its place
+        const holder = at.node === undefined ? made[0] : at.node.getParent();
+        if (
+          (at.node === undefined && made.length !== 1) ||
+          $isElementNode(holder) === false ||
+          holder.isAttached() === false
+        ) {
+          continue;
+        }
+        point.set(
+          holder.getKey(),
+          at.node === undefined
+            ? 0
+            : at.node.getIndexWithinParent() + (at.after ? 1 : 0),
+          "element"
+        );
+      }
+    }
   });
   focusEditor(editor);
 };
@@ -921,6 +1007,20 @@ const $liftBlocksOutOfTextBlock = (block: ElementNode) => {
   }
 };
 
+/** Text, a line break or an inline image: a line's own content. */
+const $isLineLeaf = (node: LexicalNode) =>
+  $isTextNode(node) || $isLineBreakNode(node) || $isCmsImageNode(node);
+
+/** Whether a paragraph or heading holds a block (`$liftBlocksOutOfTextBlock`). */
+const $holdsBlock = (block: ElementNode) =>
+  block
+    .getChildren()
+    .some(
+      (child) =>
+        ($isElementNode(child) || $isDecoratorNode(child)) &&
+        child.isInline() === false
+    );
+
 /** The node rules the read-only check runs too (`registerRichTextTransforms`). */
 const TransformsPlugin = ({ namespace }: { namespace: string }) => {
   const [editor] = useLexicalComposerContext();
@@ -969,18 +1069,60 @@ const LinkButton = ({
   const [error, setError] = useState<string>();
   const newTabId = `${id}-link-new-tab`;
 
+  // T3: the node selection Link opened at; Apply acts at its twin caret
+  const nodesRef = useRef<NodeKey[] | null>(null);
   const readLink = () => {
     editor.getEditorState().read(() => {
       const selection = $getSelection();
-      const link = $isRangeSelection(selection)
-        ? findLink(selection.anchor.getNode())
-        : null;
+      nodesRef.current = $nodeSelectionKeys();
+      const twin = $twinCaretNodeToRead();
+      const link =
+        twin !== null
+          ? findLink(twin)
+          : $isRangeSelection(selection)
+            ? findLink(selection.anchor.getNode())
+            : null;
       setUrl(link?.getURL() ?? "");
       setNewTab(link?.getTarget() === "_blank");
     });
   };
 
   const closedByPressInEditor = useRef(false);
+  const toggle = (
+    payload: { url: string; target: string | null; rel: string | null } | null
+  ) => {
+    const nodes = nodesRef.current;
+    // one update: one undo step
+    editor.update(() => {
+      const twin =
+        nodes !== null && $selectNodesAgain(nodes)
+          ? $selectTwinCaret("keep")
+          : "none";
+      if (twin === "no text place") {
+        return;
+      }
+      // T45.2 (D10): an empty line holds no word, so Link writes nothing
+      // and the node stays selected (U1's "keep"): the line the twin caret
+      // made goes again, and the update is merged into the history's
+      // current step
+      const selection = $getSelection();
+      const line = $isRangeSelection(selection)
+        ? selection.anchor.getNode()
+        : null;
+      if (
+        nodes !== null &&
+        twin === "caret in a new line" &&
+        $isCmsLineNode(line) &&
+        line.isEmpty()
+      ) {
+        line.remove();
+        $selectNodesAgain(nodes);
+        $addUpdateTag("history-merge");
+        return;
+      }
+      editor.dispatchCommand(TOGGLE_LINK_COMMAND, payload);
+    });
+  };
   const apply = () => {
     // B: an edit: lines a press's caret left go first
     removeKeptLines(editor);
@@ -990,8 +1132,7 @@ const LinkButton = ({
       setError("Not a link");
       return;
     }
-    editor.dispatchCommand(
-      TOGGLE_LINK_COMMAND,
+    toggle(
       newTab
         ? { url: href, target: "_blank", rel: "noopener noreferrer" }
         : { url: href, target: null, rel: null }
@@ -1085,7 +1226,7 @@ const LinkButton = ({
                   color="ghost"
                   onClick={() => {
                     removeKeptLines(editor);
-                    editor.dispatchCommand(TOGGLE_LINK_COMMAND, null);
+                    toggle(null);
                     setOpen(false);
                   }}
                 >
@@ -1117,11 +1258,13 @@ type ImageUpload = {
 /**
  * Inserts the image where the caret was when Image was chosen; after the
  * code block that place is in (for a range, the caret the field's removal
- * leaves); or in a new paragraph at the end when that place is gone.
+ * leaves); or in a new paragraph at the end when that place is gone. At a
+ * node selection (the selected nodes' keys) the place is its twin caret
+ * (T3), and it is gone when no selected node is attached.
  */
 const insertImage = (
   editor: LexicalEditor,
-  caret: RangeSelection | null,
+  chosenAt: RangeSelection | NodeKey[] | null,
   attributes: CmsImageAttributes
 ) => {
   // 15.14: an upload that finishes during a press in the editor leaves the
@@ -1191,6 +1334,14 @@ const insertImage = (
       }
       $setSelection(kept);
     };
+    // T3: at a node selection, its twin caret, in this update; U1: where it
+    // has no text place, the caret stays after the node and the image takes
+    // a new paragraph there
+    const caret = Array.isArray(chosenAt)
+      ? $selectNodesAgain(chosenAt) && $selectTwinCaret("caret") !== "none"
+        ? ($getSelection() as RangeSelection)
+        : null
+      : chosenAt;
     const isAttached =
       caret !== null &&
       $getNodeByKey(caret.anchor.key) !== null &&
@@ -1247,7 +1398,7 @@ const ImageButton = ({
 }) => {
   const [editor] = useLexicalComposerContext();
   const fileRef = useRef<HTMLInputElement>(null);
-  const caretRef = useRef<RangeSelection | null>(null);
+  const caretRef = useRef<RangeSelection | NodeKey[] | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
   const choose = async (file: File) => {
@@ -1308,7 +1459,9 @@ const ImageButton = ({
         onClick={() => {
           caretRef.current = editor.getEditorState().read(() => {
             const selection = $getSelection();
-            return $isRangeSelection(selection) ? selection.clone() : null;
+            return $isRangeSelection(selection)
+              ? selection.clone()
+              : $nodeSelectionKeys();
           });
           fileRef.current?.click();
         }}
@@ -1503,6 +1656,15 @@ const Toolbar = ({
   const toggleList = (type: "bullet" | "number") => {
     // one update: one undo step
     editor.update(() => {
+      // T3: at a node selection, at its twin caret. U1: at a caret beside a
+      // rule or figure with no text place on its side, the list buttons
+      // write nothing
+      if (
+        $selectTwinCaret("keep") === "no text place" ||
+        $isCaretWithNoTextPlace()
+      ) {
+        return;
+      }
       $caretOffEmptyLine();
       // an element caret is kept by the node beside it, as the list
       // commands replace the block it points into
@@ -1550,14 +1712,28 @@ const Toolbar = ({
           // T59 defect 2, T71.2: a rule the caret is kept by leaves the
           // paragraph the item became now, as the transform would at the
           // commit; the caret then stays beside it, not in the paragraph
-          // the transform removes (5.7, V16, D13). Beside a quote, a
-          // heading or a code block the head's result stands
+          // the transform removes (5.7, V16, D13)
           const isRule = at !== undefined && $isHorizontalRuleNode(at.node);
           let holder = at?.node.getParent();
           while (
             at !== undefined &&
             isRule &&
             ($isParagraphNode(holder) || $isHeadingNode(holder))
+          ) {
+            $liftBlocksOutOfTextBlock(holder);
+            holder = at.node.getParent();
+          }
+          // T9: a caret kept by text, a line break or an inline image of a
+          // paragraph that also holds a quote, a heading or a code block is
+          // in the paragraph made of that line: the block leaves now, as the
+          // transform would at the commit, and the caret stays beside the
+          // text, the break or the image
+          while (
+            at !== undefined &&
+            isRule === false &&
+            $isLineLeaf(at.node) &&
+            ($isParagraphNode(holder) || $isHeadingNode(holder)) &&
+            $holdsBlock(holder)
           ) {
             $liftBlocksOutOfTextBlock(holder);
             holder = at.node.getParent();
@@ -1661,7 +1837,12 @@ const Toolbar = ({
         label="Divider"
         disabled={disabled}
         onClick={() =>
-          editor.dispatchCommand(INSERT_HORIZONTAL_RULE_COMMAND, undefined)
+          // one update: one undo step. T3: at a node selection, at its twin
+          // caret; U1: where it has no text place, Divider's own rule there
+          editor.update(() => {
+            $selectTwinCaret("caret");
+            editor.dispatchCommand(INSERT_HORIZONTAL_RULE_COMMAND, undefined);
+          })
         }
       >
         <MinusIcon />
@@ -1869,6 +2050,19 @@ const $keepImagesOutOfLinks = (links: Set<LinkNode>) => {
     }
     link.remove();
   }
+};
+
+/**
+ * The nodes Link would wrap (Lexical's `$toggleLink`, the selection's nodes)
+ * are all images or figures, which `$keepImagesOutOfLinks` takes out of the
+ * link again: such a Link changes nothing.
+ */
+const $linksOnlyImages = (selection: RangeSelection) => {
+  const nodes = selection.getNodes();
+  return (
+    nodes.length > 0 &&
+    nodes.every((node) => $isCmsImageNode(node) || $isCmsFigureNode(node))
+  );
 };
 
 /**
@@ -2432,6 +2626,11 @@ const ImageEditingPlugin = () => {
           if ($isRangeSelection(selection) === false) {
             return false;
           }
+          // U1: at a caret beside a rule or figure with no text place on
+          // its side, Link writes nothing
+          if ($isCaretWithNoTextPlace()) {
+            return true;
+          }
           // T45.2 (D10): at a collapsed caret in a line with no word at it
           // (no text node at the caret), Link writes nothing, before
           // anything is touched
@@ -2445,6 +2644,11 @@ const ImageEditingPlugin = () => {
           // first (the removal step's placement), as the toggle reads only
           // text ends; a range that then holds nothing links nothing
           if ($rangeEndsIntoText(selection)) {
+            return true;
+          }
+          // D19 (U11): Link on nothing but images and figures changes
+          // nothing (no image stands in a link), so it writes nothing
+          if (payload !== null && $linksOnlyImages(selection)) {
             return true;
           }
           // the images the selection reaches, found before the toggle

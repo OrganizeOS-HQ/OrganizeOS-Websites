@@ -235,13 +235,13 @@ describe("5.4: removals", () => {
     });
   });
 
-  test("a removal by Divider that empties an item", async () => {
+  test("Divider over that range removes nothing and acts at its start (U13)", async () => {
     await expectEdit({
       stored: LI(BQ("Q1w")),
       place: range("Pw", 1, "Q1w", 3),
       action: divider,
-      write: `<ul><li>Pw</li><li></li></ul><hr /><ul><li>${BQ("Q1w")}</li><li>Nw</li></ul>`,
-      source: "from P10c; spec 5.7, T2",
+      write: `<ul><li>P</li></ul><hr /><ul><li>w</li><li>${BQ("Q1w")}</li><li>Nw</li></ul>`,
+      source: "U13, T2 (R2, Task 6b); was P10c",
     });
   });
 
@@ -650,7 +650,7 @@ describe("every Lexical path that removes a range dispatches a marked command", 
       expect(record.slowest).toBeLessThan(2000);
     });
   }
-  test("Divider over a range takes the head's path and removes nothing (check 2, A4)", async () => {
+  test("Divider over a range removes nothing (check 2, U13)", async () => {
     const record = await recordEdit({ stored, place, action: divider });
     expect(record.write).toContain("blockquote");
     expect(record.errors).toEqual([]);

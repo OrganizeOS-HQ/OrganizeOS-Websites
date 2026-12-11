@@ -376,8 +376,8 @@
   "QR@2 Bulleted list": {
     "write": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@3",
-    "typed": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><hr /><p>k</p><p>Nw</p>"
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><hr /><p>kNw</p>"
   },
   "QR@2 Code": {
     "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><hr /><pre><code></code></pre></li><li>Nw</li></ul>",
@@ -404,10 +404,10 @@
     "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><hr />kNw</li></ul>"
   },
   "QR@2 Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>Q0w</p></blockquote><hr /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><hr /></li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "text:Q0w@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>kQ0w</p></blockquote><hr /></li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><hr /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "QR@2 Enter": {
     "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><hr /></li><li></li><li>Nw</li></ul>",
@@ -1281,8 +1281,8 @@
   "RQ@0 Bulleted list": {
     "write": "<p>Pw</p><hr /><blockquote><p>Q1w</p></blockquote><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@1",
-    "typed": "<p>Pw</p><p>k</p><hr /><blockquote><p>Q1w</p></blockquote><p>Nw</p>"
+    "caret": "text:Pw@2",
+    "typed": "<p>Pwk</p><hr /><blockquote><p>Q1w</p></blockquote><p>Nw</p>"
   },
   "RQ@0 Code": {
     "write": "<ul><li>Pw</li><li><pre><code></code></pre><hr /><blockquote><p>Q1w</p></blockquote></li><li>Nw</li></ul>",
@@ -1309,10 +1309,10 @@
     "typed": "<ul><li>Pw</li><li><blockquote><p>kQ1w</p></blockquote></li><li>Nw</li></ul>"
   },
   "RQ@0 Divider": {
-    "write": "<ul><li>Pw</li><li></li></ul><hr /><ul><li><hr /><blockquote><p>Q1w</p></blockquote></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li></ul><hr /><ul><li><hr /><blockquote><p>Q1w</p></blockquote></li><li>Nw</li></ul>",
     "calls": 1,
     "caret": "element:listitem@0",
-    "typed": "<ul><li>Pw</li><li></li></ul><hr /><ul><li>k<hr /><blockquote><p>Q1w</p></blockquote></li><li>Nw</li></ul>"
+    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>k<hr /><blockquote><p>Q1w</p></blockquote></li><li>Nw</li></ul>"
   },
   "RQ@0 Enter": {
     "write": "<ul><li>Pw</li><li></li><li><hr /><blockquote><p>Q1w</p></blockquote></li><li>Nw</li></ul>",
@@ -1824,8 +1824,8 @@
   "RR@0 Bulleted list": {
     "write": "<p>Pw</p><hr /><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@1",
-    "typed": "<p>Pw</p><p>k</p><hr /><hr /><p>Nw</p>"
+    "caret": "text:Pw@2",
+    "typed": "<p>Pwk</p><hr /><hr /><p>Nw</p>"
   },
   "RR@0 Code": {
     "write": "<ul><li>Pw</li><li><pre><code></code></pre><hr /><hr /></li><li>Nw</li></ul>",
@@ -1852,10 +1852,10 @@
     "typed": "<ul><li>Pw</li><li>k<hr /></li><li>Nw</li></ul>"
   },
   "RR@0 Divider": {
-    "write": "<ul><li>Pw</li><li></li></ul><hr /><ul><li><hr /><hr /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li></ul><hr /><ul><li><hr /><hr /></li><li>Nw</li></ul>",
     "calls": 1,
     "caret": "element:listitem@0",
-    "typed": "<ul><li>Pw</li><li></li></ul><hr /><ul><li>k<hr /><hr /></li><li>Nw</li></ul>"
+    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>k<hr /><hr /></li><li>Nw</li></ul>"
   },
   "RR@0 Enter": {
     "write": "<ul><li>Pw</li><li></li><li><hr /><hr /></li><li>Nw</li></ul>",
@@ -2186,8 +2186,8 @@
   "RR@2 Bulleted list": {
     "write": "<p>Pw</p><hr /><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@3",
-    "typed": "<p>Pw</p><hr /><hr /><p>k</p><p>Nw</p>"
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><hr /><hr /><p>kNw</p>"
   },
   "RR@2 Code": {
     "write": "<ul><li>Pw</li><li><hr /><hr /><pre><code></code></pre></li><li>Nw</li></ul>",
@@ -2214,10 +2214,10 @@
     "typed": "<ul><li>Pw</li><li><hr /><hr />kNw</li></ul>"
   },
   "RR@2 Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li><hr /><hr /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li><hr /><hr /></li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "element:listitem@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>k<hr /><hr /></li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li><hr /><hr /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "RR@2 Enter": {
     "write": "<ul><li>Pw</li><li><hr /><hr /></li><li></li><li>Nw</li></ul>",
@@ -2367,8 +2367,8 @@
   "RT@0 Bulleted list": {
     "write": "<p>Pw</p><hr /><p>T1w</p><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@1",
-    "typed": "<p>Pw</p><p>k</p><hr /><p>T1w</p><p>Nw</p>"
+    "caret": "text:Pw@2",
+    "typed": "<p>Pwk</p><hr /><p>T1w</p><p>Nw</p>"
   },
   "RT@0 Code": {
     "write": "<ul><li>Pw</li><li><pre><code></code></pre><hr />T1w</li><li>Nw</li></ul>",
@@ -2395,10 +2395,10 @@
     "typed": "<ul><li>Pw</li><li>kT1w</li><li>Nw</li></ul>"
   },
   "RT@0 Divider": {
-    "write": "<ul><li>Pw</li><li></li></ul><hr /><ul><li><hr />T1w</li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li></ul><hr /><ul><li><hr />T1w</li><li>Nw</li></ul>",
     "calls": 1,
     "caret": "element:listitem@0",
-    "typed": "<ul><li>Pw</li><li></li></ul><hr /><ul><li>k<hr />T1w</li><li>Nw</li></ul>"
+    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>k<hr />T1w</li><li>Nw</li></ul>"
   },
   "RT@0 Enter": {
     "write": "<ul><li>Pw</li><li></li><li><hr />T1w</li><li>Nw</li></ul>",
@@ -2757,10 +2757,10 @@
     "typed": "<ul><li>Pw</li><li><hr />T1wkNw</li></ul>"
   },
   "RT@2 Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li><hr />T1w</li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li><hr />T1w</li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "element:listitem@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>k<hr />T1w</li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li><hr />T1w</li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "RT@2 Enter": {
     "write": "<ul><li>Pw</li><li><hr />T1w</li><li></li><li>Nw</li></ul>",
@@ -2938,10 +2938,10 @@
     "typed": "<ul><li>Pw</li><li>k0w<hr /></li><li>Nw</li></ul>"
   },
   "TR@0 Divider": {
-    "write": "<ul><li>Pw</li><li></li></ul><hr /><ul><li>T0w<hr /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li></ul><hr /><ul><li>T0w<hr /></li><li>Nw</li></ul>",
     "calls": 1,
     "caret": "text:T0w@0",
-    "typed": "<ul><li>Pw</li><li></li></ul><hr /><ul><li>kT0w<hr /></li><li>Nw</li></ul>"
+    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>kT0w<hr /></li><li>Nw</li></ul>"
   },
   "TR@0 Enter": {
     "write": "<ul><li>Pw</li><li></li><li>T0w<hr /></li><li>Nw</li></ul>",
@@ -3272,8 +3272,8 @@
   "TR@2 Bulleted list": {
     "write": "<p>Pw</p><p>T0w</p><hr /><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@3",
-    "typed": "<p>Pw</p><p>T0w</p><hr /><p>k</p><p>Nw</p>"
+    "caret": "text:Nw@0",
+    "typed": "<p>Pw</p><p>T0w</p><hr /><p>kNw</p>"
   },
   "TR@2 Code": {
     "write": "<ul><li>Pw</li><li>T0w<hr /><pre><code></code></pre></li><li>Nw</li></ul>",
@@ -3300,10 +3300,10 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />kNw</li></ul>"
   },
   "TR@2 Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li>T0w<hr /></li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "text:T0w@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>kT0w<hr /></li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr /></li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "TR@2 Enter": {
     "write": "<ul><li>Pw</li><li>T0w<hr /></li><li></li><li>Nw</li></ul>",
@@ -3481,10 +3481,10 @@
     "typed": "<ul><li>Pw</li><li>k0w<hr />T2w</li><li>Nw</li></ul>"
   },
   "TRT@0 Divider": {
-    "write": "<ul><li>Pw</li><li></li></ul><hr /><ul><li>T0w<hr />T2w</li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li></ul><hr /><ul><li>T0w<hr />T2w</li><li>Nw</li></ul>",
     "calls": 1,
     "caret": "text:T0w@0",
-    "typed": "<ul><li>Pw</li><li></li></ul><hr /><ul><li>kT0w<hr />T2w</li><li>Nw</li></ul>"
+    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>kT0w<hr />T2w</li><li>Nw</li></ul>"
   },
   "TRT@0 Enter": {
     "write": "<ul><li>Pw</li><li></li><li>T0w<hr />T2w</li><li>Nw</li></ul>",
@@ -4024,10 +4024,10 @@
     "typed": "<ul><li>Pw</li><li>T0w<hr />T2wkNw</li></ul>"
   },
   "TRT@3 Divider": {
-    "write": "<ul><li>Pw</li></ul><hr /><ul><li>T0w<hr />T2w</li><li>Nw</li></ul>",
+    "write": "<ul><li>Pw</li><li>T0w<hr />T2w</li></ul><hr /><ul><li>Nw</li></ul>",
     "calls": 1,
-    "caret": "text:T0w@0",
-    "typed": "<ul><li>Pw</li></ul><hr /><ul><li>kT0w<hr />T2w</li><li>Nw</li></ul>"
+    "caret": "text:Nw@0",
+    "typed": "<ul><li>Pw</li><li>T0w<hr />T2w</li></ul><hr /><ul><li>kNw</li></ul>"
   },
   "TRT@3 Enter": {
     "write": "<ul><li>Pw</li><li>T0w<hr />T2w</li><li></li><li>Nw</li></ul>",

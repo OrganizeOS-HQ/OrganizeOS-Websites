@@ -595,6 +595,46 @@ const $rootRuleBeside = (isBackward: boolean) => {
 };
 
 /**
+ * U8 (K6, K7 at the root; D9's rule in an item): Delete at the end of a
+ * root-level quote's, heading's or code block's last text removes a
+ * root-level rule directly after the block, and Backspace at the start of
+ * its first text removes one directly before it; the caret stays. The
+ * edge is read through inline elements ($atContentEdge).
+ */
+export const $rootBlockEdgeRule = (
+  isBackward: boolean,
+  event: KeyboardEvent | null
+): boolean => {
+  const selection = $getSelection();
+  if (
+    $isRangeSelection(selection) === false ||
+    selection.isCollapsed() === false
+  ) {
+    return false;
+  }
+  const { anchor } = selection;
+  let top: LexicalNode | null = anchor.getNode();
+  while (top !== null && $isRootOrShadowRoot(top.getParent()) === false) {
+    top = top.getParent();
+  }
+  if (
+    top === null ||
+    $isRootOrShadowRoot(top) ||
+    ["quote", "heading", "code"].includes(top.getType()) === false ||
+    $atContentEdge(anchor, top, isBackward) === false
+  ) {
+    return false;
+  }
+  const rule = isBackward ? top.getPreviousSibling() : top.getNextSibling();
+  if (isBlockDecorator(rule) === false) {
+    return false;
+  }
+  event?.preventDefault();
+  rule.remove();
+  return true;
+};
+
+/**
  * 16.10 (check 5; the fixture base-key-changes-nothing): Backspace or
  * Delete whose delete changes nothing is the field's, before the removal
  * step makes anything: a caret at a root quote's content edge with a rule

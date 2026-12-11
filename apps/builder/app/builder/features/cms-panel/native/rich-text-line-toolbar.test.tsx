@@ -162,8 +162,9 @@ describe("Divider (V1, A1, A2, 15.8, 5.8)", () => {
       stored: LI(`${QUOTE("Q0w")}T1w`),
       place: at("T1w"),
       action: divider,
-      write: `<ul><li>Pw</li></ul><hr /><ul><li>${QUOTE("Q0w")}T1w</li><li>Nw</li></ul>`,
-      source: "from M25d; check V1",
+      write: `<ul><li>Pw</li><li>${QUOTE("Q0w")}T1w</li></ul><hr /><ul><li>Nw</li></ul>`,
+      source:
+        "T2 (R2, Task 6): the end of an item's last text splits after the item",
     },
     {
       name: "V1: the root quote",
@@ -260,8 +261,8 @@ describe("Divider (V1, A1, A2, 15.8, 5.8)", () => {
       place: then(range("H1w", 0, "H1w", 3), backspace),
       action: divider,
       write:
-        "<ul><li>Pw</li><li>T0w</li></ul><hr /><ul><li></li><li>Nw</li></ul>",
-      source: "from M6a; spec 5.8",
+        "<ul><li>Pw</li><li>T0w<h3></h3></li></ul><hr /><ul><li>Nw</li></ul>",
+      source: "U5 (R2, Task 6): the empty heading stays, the rule after it",
     },
     {
       name: "Divider in an empty quote of a lined item",
@@ -269,8 +270,8 @@ describe("Divider (V1, A1, A2, 15.8, 5.8)", () => {
       place: then(range("Q1w", 0, "Q1w", 3), backspace),
       action: divider,
       write:
-        "<ul><li>Pw</li><li>T0w</li></ul><hr /><ul><li></li><li>Nw</li></ul>",
-      source: "from M6b (ruled carry); spec 5.7, 5.8",
+        "<ul><li>Pw</li><li>T0w<blockquote></blockquote></li></ul><hr /><ul><li>Nw</li></ul>",
+      source: "U5 (R2, Task 6): the empty quote stays, the rule after it",
     },
   ]);
 });
@@ -611,12 +612,14 @@ describe("Link (D10, V15)", () => {
       source: "from P11a (ruled against M37); D10",
     },
     {
-      name: "D10: Link with a rule node-selected",
+      // R2 (T3): Link acts at the twin caret, the start of the text after
+      // the rule, where a word is
+      name: "T3: Link with a rule node-selected links the word after it",
       stored: "<ul><li>xq<hr>yq</li></ul>",
       place: nodeAfter("xq"),
       action: link(),
-      write: null,
-      source: "from P11b (ruled against M37); D10, check V15",
+      write: "<ul><li>xq<hr /><a>yq</a></li></ul>",
+      source: "from P11b (ruled against M37); D10, check V15; R2 T3",
     },
     {
       name: "V15: a click at a lined item's corner, then Link",
@@ -696,8 +699,9 @@ describe("T45.2: Link at a caret in a line with no word at it", () => {
     });
   }
 
-  // M-d2 rows 3 and 4: ordinary content keeps <base>'s single onChange
-  // with the value unchanged (T42.1, D1)
+  // M-d2 rows 3 and 4: in ordinary content Link on nothing but an image
+  // changes nothing, so it fires no onChange and adds no undo step (U11,
+  // D19; <base> handed out the value unchanged once)
   const CONTROLS: ReadonlyArray<{
     name: string;
     stored: string;
@@ -715,15 +719,17 @@ describe("T45.2: Link at a caret in a line with no word at it", () => {
     },
   ];
   for (const control of CONTROLS) {
-    test(`control: Link in ordinary content ${control.name} hands out the value unchanged once`, async () => {
+    test(`U11: Link in ordinary content ${control.name} fires no onChange`, async () => {
       const onChange = await mount(control.stored);
       await beside("cms-image", "after")();
       expect(caretKey(), "the caret").toBe(control.caret);
       const value = short(exportRichTextHtml(editorOf()!));
+      const depth = undoDepth();
       onChange.mockClear();
       await link()();
-      expect(onChange, "one onChange").toHaveBeenCalledTimes(1);
-      expect(short(lastHtml(onChange)), "the value unchanged").toBe(value);
+      expect(onChange, "no onChange").toHaveBeenCalledTimes(0);
+      expect(short(exportRichTextHtml(editorOf()!)), "the value").toBe(value);
+      expect(undoDepth(), "the history's length").toEqual(depth);
       expect(caretKey(), "the caret").toBe(control.caret);
     });
   }
@@ -776,8 +782,11 @@ describe("the list buttons (V16)", () => {
       place: itemPoint(1, 2),
       action: button("Bulleted list"),
       write: "<p>Pw</p><p>T0w</p><hr /><p>Nw</p>",
-      typed: "<p>Pw</p><p>T0w</p><hr /><p>k</p><p>Nw</p>",
-      source: "from M22 (write and typed); check V16, spec 5.7",
+      // R2's edge-caret row: the caret list off leaves on the root after
+      // the rule moves to Nw's start (was <p>k</p><p>Nw</p>, T71.2)
+      typed: "<p>Pw</p><p>T0w</p><hr /><p>kNw</p>",
+      source:
+        "from M22 (write); check V16, spec 5.7; R2 section 6's edge-caret row (typed)",
     },
     {
       name: "list off on a nested list in a mixed item",
@@ -808,14 +817,14 @@ describe("T59 defect 2: list off at a click after an item's final rule (5.7, V16
       LI(`${QUOTE("Q0w")}<br><hr>`),
       1,
       "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><hr /><p>Nw</p>",
-      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><hr /><p>k</p><p>Nw</p>",
+      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><hr /><p>kNw</p>",
     ],
     [
       "QTR",
       LI(`${QUOTE("Q0w")}T1w<hr>`),
       1,
       "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>T1w</p><hr /><p>Nw</p>",
-      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>T1w</p><hr /><p>k</p><p>Nw</p>",
+      "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>T1w</p><hr /><p>kNw</p>",
     ],
     [
       "d2 CR",
@@ -823,19 +832,23 @@ describe("T59 defect 2: list off at a click after an item's final rule (5.7, V16
       // the nested list stands in an item of its own in the DOM
       3,
       "<p>Aw</p><p>Pw</p><pre><code>C0w</code></pre><hr /><p>Nw</p><p>Zw</p>",
-      "<p>Aw</p><p>Pw</p><pre><code>C0w</code></pre><hr /><p>k</p><p>Nw</p><p>Zw</p>",
+      "<p>Aw</p><p>Pw</p><pre><code>C0w</code></pre><hr /><p>kNw</p><p>Zw</p>",
     ],
   ];
   for (const [name, stored, item, write, typed] of cells) {
-    test(`${name}: Bulleted list leaves the caret after the rule, and after redo`, async () => {
+    // R2's edge-caret row: the caret list off leaves on the root after the
+    // rule moves to the start of the text after it (was element:root@4,
+    // and the letter in a new paragraph there, T71.2)
+    test(`${name}: Bulleted list leaves the caret at the start of the text after the rule, and after redo`, async () => {
       await expectEdit({
         stored,
         place: clickItemEnd(item),
         action: button("Bulleted list"),
         write,
-        caret: "element:root@4",
+        caret: "text:Nw@0",
         typed,
-        source: "acceptance check, defect 2; spec 5.7 (TR item@2), V16",
+        source:
+          "acceptance check, defect 2; spec 5.7 (TR item@2), V16; R2 section 6's edge-caret row",
       });
     });
   }
@@ -1091,12 +1104,12 @@ describe("Divider: A1 and A2 for every block, the item-end click, a root quote (
       source: "check 2, A2",
     },
     {
-      name: "A4: over a range, the head's write",
+      name: "A4: over a range, at the range's start (U13)",
       stored: LI(`${QUOTE("Q0w")}T1w`),
       place: range("Q0w", 0, "T1w", 3),
       action: divider,
       write: `<ul><li>Pw</li></ul><hr /><ul><li>${QUOTE("Q0w")}T1w</li><li>Nw</li></ul>`,
-      source: "check 2, A4",
+      source: "check 2, A4; U13",
     },
     ...(
       [
@@ -1271,12 +1284,91 @@ describe("Divider at every caret of a block in a lined item (check 5, the histor
   }
 });
 
-describe("A3 and A4: Divider in a nested item and over a range keep the head's write (base-divider-a3a4)", () => {
+// R2, Task 6 (T2): Divider in a nested item of a lined item splits up to
+// the root at the caret with no empty list or item left. A4's ranges: R2,
+// Task 6b (U13) acts at the range's start; the fixture's `<base>` value
+// stands for each cell U13 leaves unchanged, and A4_WRITES gives the others
+const A3_WRITES: Record<string, { write: string; caret: string }> = {
+  "A3 QL L1w@0": {
+    write: `<ul><li>Pw</li><li>${QUOTE("Q0w")}</li></ul><hr /><ul><li><ul><li>L1w</li></ul></li><li>Nw</li></ul>`,
+    caret: "text:L1w@0",
+  },
+  "A3 QL L1w@end": {
+    write: `<ul><li>Pw</li><li>${QUOTE("Q0w")}<ul><li>L1w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>`,
+    caret: "text:Nw@0",
+  },
+  "A3 HL L1w@0": {
+    write:
+      "<ul><li>Pw</li><li><h3>H0w</h3></li></ul><hr /><ul><li><ul><li>L1w</li></ul></li><li>Nw</li></ul>",
+    caret: "text:L1w@0",
+  },
+  "A3 HL L1w@end": {
+    write:
+      "<ul><li>Pw</li><li><h3>H0w</h3><ul><li>L1w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+  },
+  "A3 CL L1w@0": {
+    write:
+      "<ul><li>Pw</li><li><pre><code>C0w</code></pre></li></ul><hr /><ul><li><ul><li>L1w</li></ul></li><li>Nw</li></ul>",
+    caret: "text:L1w@0",
+  },
+  "A3 CL L1w@end": {
+    write:
+      "<ul><li>Pw</li><li><pre><code>C0w</code></pre><ul><li>L1w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>",
+    caret: "text:Nw@0",
+  },
+  "A3 TQL L2w@0": {
+    write: `<ul><li>Pw</li><li>T0w${QUOTE("Q1w")}</li></ul><hr /><ul><li><ul><li>L2w</li></ul></li><li>Nw</li></ul>`,
+    caret: "text:L2w@0",
+  },
+  "A3 TQL L2w@end": {
+    write: `<ul><li>Pw</li><li>T0w${QUOTE("Q1w")}<ul><li>L2w</li></ul></li></ul><hr /><ul><li>Nw</li></ul>`,
+    caret: "text:Nw@0",
+  },
+};
+
+describe("A3 (R2, T2): Divider in a nested item of a lined item splits up to the root", () => {
+  for (const cell of dividerA3A4Cells().filter((one) =>
+    one.id.startsWith("A3")
+  )) {
+    test(`${cell.id}: no empty list or item is left`, async () => {
+      const expected = A3_WRITES[cell.id];
+      expect(expected, "the cell's write").toBeDefined();
+      await expectEdit({
+        stored: cell.stored,
+        place: cell.place,
+        action: cell.action,
+        write: expected.write,
+        caret: expected.caret,
+        source: "T2 (R2, Task 6): Divider in a nested item",
+      });
+    });
+  }
+});
+
+// U13: the A4 cells whose `<base>` rule is not at the range's start
+const A4_WRITES: Record<
+  string,
+  { write: string; calls: number; caret: string; typed: string }
+> = {
+  "A4 QTR whole": {
+    write:
+      "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>Q0w</p></blockquote>T1w<hr /></li><li>Nw</li></ul>",
+    calls: 1,
+    caret: "text:Q0w@0",
+    typed:
+      "<ul><li>Pw</li></ul><hr /><ul><li><blockquote><p>kQ0w</p></blockquote>T1w<hr /></li><li>Nw</li></ul>",
+  },
+};
+
+describe("A4 (R2, U13): Divider over a range acts at the range's start (base-divider-a3a4)", () => {
   const base = dividerA3A4Json as Record<
     string,
     { write: string | null; calls: number; caret: string; typed: string }
   >;
-  for (const cell of dividerA3A4Cells()) {
+  for (const cell of dividerA3A4Cells().filter(
+    (one) => one.id.startsWith("A4") && A4_WRITES[one.id] === undefined
+  )) {
     test(`${cell.id}: equals its fixture cell`, async () => {
       const fixture = base[cell.id];
       expect(fixture, "the fixture cell").toBeDefined();
@@ -1296,7 +1388,24 @@ describe("A3 and A4: Divider in a nested item and over a range keep the head's w
         action: cell.action,
         write: fixture.write,
         calls: fixture.calls,
-        source: "check 2, A3 and A4: the head's write",
+        source: "check 2, A4: the range's start (U13) as at <base>",
+      });
+    });
+  }
+  for (const cell of dividerA3A4Cells().filter(
+    (one) => A4_WRITES[one.id] !== undefined
+  )) {
+    test(`${cell.id}: the rule at the range's start (U13)`, async () => {
+      const expected = A4_WRITES[cell.id];
+      await expectEdit({
+        stored: cell.stored,
+        place: cell.place,
+        action: cell.action,
+        write: expected.write,
+        calls: expected.calls,
+        caret: expected.caret,
+        typed: expected.typed,
+        source: "U13, T2 (R2, Task 6b)",
       });
     });
   }

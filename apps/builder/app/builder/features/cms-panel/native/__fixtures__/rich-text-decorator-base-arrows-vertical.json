@@ -1,0 +1,562 @@
+{
+  "K8 beside headings, ltr then rtl | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>דהו</h3>",
+    "caret": "text:דהו@3",
+    "write": "<h3>T0w</h3><hr /><h3>דהוk</h3>"
+  },
+  "K8 beside headings, ltr then rtl | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>דהו</h3>",
+    "caret": "text:דהו@3",
+    "write": "<h3>T0w</h3><hr /><h3>דהוk</h3>"
+  },
+  "K8 beside headings, ltr then rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>דהו</h3>",
+    "caret": "text:T0w@3",
+    "write": "<h3>T0wk</h3><hr /><h3>דהו</h3>"
+  },
+  "K8 beside headings, ltr then rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>דהו</h3>",
+    "caret": "text:T0w@0",
+    "write": "<h3>kT0w</h3><hr /><h3>דהו</h3>"
+  },
+  "K8 beside headings, ltr | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>T2w</h3>",
+    "caret": "text:T2w@0",
+    "write": "<h3>T0w</h3><hr /><h3>kT2w</h3>"
+  },
+  "K8 beside headings, ltr | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>T2w</h3>",
+    "caret": "text:T2w@3",
+    "write": "<h3>T0w</h3><hr /><h3>T2wk</h3>"
+  },
+  "K8 beside headings, ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>T2w</h3>",
+    "caret": "text:T0w@3",
+    "write": "<h3>T0wk</h3><hr /><h3>T2w</h3>"
+  },
+  "K8 beside headings, ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<h3>T0w</h3><hr><h3>T2w</h3>",
+    "caret": "text:T0w@0",
+    "write": "<h3>kT0w</h3><hr /><h3>T2w</h3>"
+  },
+  "K8 beside headings, rtl then ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>T2w</h3>",
+    "caret": "text:אבג@3",
+    "write": "<h3>אבגk</h3><hr /><h3>T2w</h3>"
+  },
+  "K8 beside headings, rtl then ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>T2w</h3>",
+    "caret": "text:אבג@0",
+    "write": "<h3>kאבג</h3><hr /><h3>T2w</h3>"
+  },
+  "K8 beside headings, rtl then ltr | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>T2w</h3>",
+    "caret": "text:T2w@3",
+    "write": "<h3>אבג</h3><hr /><h3>T2wk</h3>"
+  },
+  "K8 beside headings, rtl then ltr | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>T2w</h3>",
+    "caret": "text:T2w@3",
+    "write": "<h3>אבג</h3><hr /><h3>T2wk</h3>"
+  },
+  "K8 beside headings, rtl | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>דהו</h3>",
+    "caret": "text:דהו@0",
+    "write": "<h3>אבג</h3><hr /><h3>kדהו</h3>"
+  },
+  "K8 beside headings, rtl | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>דהו</h3>",
+    "caret": "text:דהו@3",
+    "write": "<h3>אבג</h3><hr /><h3>דהוk</h3>"
+  },
+  "K8 beside headings, rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>דהו</h3>",
+    "caret": "text:אבג@2",
+    "write": "<h3>אבkג</h3><hr /><h3>דהו</h3>"
+  },
+  "K8 beside headings, rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<h3>אבג</h3><hr><h3>דהו</h3>",
+    "caret": "text:אבג@0",
+    "write": "<h3>kאבג</h3><hr /><h3>דהו</h3>"
+  },
+  "K8 beside lists, ltr then rtl | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:דהו@3",
+    "write": "<ul><li>T0w</li></ul><hr /><ul><li>דהוk</li></ul>"
+  },
+  "K8 beside lists, ltr then rtl | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:דהו@3",
+    "write": "<ul><li>T0w</li></ul><hr /><ul><li>דהוk</li></ul>"
+  },
+  "K8 beside lists, ltr then rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:T0w@1",
+    "write": "<ul><li>Tk0w</li></ul><hr /><ul><li>דהו</li></ul>"
+  },
+  "K8 beside lists, ltr then rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:T0w@0",
+    "write": "<ul><li>kT0w</li></ul><hr /><ul><li>דהו</li></ul>"
+  },
+  "K8 beside lists, ltr | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:T2w@0",
+    "write": "<ul><li>T0w</li></ul><hr /><ul><li>kT2w</li></ul>"
+  },
+  "K8 beside lists, ltr | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:T2w@3",
+    "write": "<ul><li>T0w</li></ul><hr /><ul><li>T2wk</li></ul>"
+  },
+  "K8 beside lists, ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:T0w@3",
+    "write": "<ul><li>T0wk</li></ul><hr /><ul><li>T2w</li></ul>"
+  },
+  "K8 beside lists, ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>T0w</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:T0w@0",
+    "write": "<ul><li>kT0w</li></ul><hr /><ul><li>T2w</li></ul>"
+  },
+  "K8 beside lists, rtl then ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:אבג@3",
+    "write": "<ul><li>אבגk</li></ul><hr /><ul><li>T2w</li></ul>"
+  },
+  "K8 beside lists, rtl then ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:אבג@0",
+    "write": "<ul><li>kאבג</li></ul><hr /><ul><li>T2w</li></ul>"
+  },
+  "K8 beside lists, rtl then ltr | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:T2w@3",
+    "write": "<ul><li>אבג</li></ul><hr /><ul><li>T2wk</li></ul>"
+  },
+  "K8 beside lists, rtl then ltr | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>T2w</li></ul>",
+    "caret": "text:T2w@3",
+    "write": "<ul><li>אבג</li></ul><hr /><ul><li>T2wk</li></ul>"
+  },
+  "K8 beside lists, rtl | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:דהו@0",
+    "write": "<ul><li>אבג</li></ul><hr /><ul><li>kדהו</li></ul>"
+  },
+  "K8 beside lists, rtl | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:דהו@3",
+    "write": "<ul><li>אבג</li></ul><hr /><ul><li>דהוk</li></ul>"
+  },
+  "K8 beside lists, rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:אבג@3",
+    "write": "<ul><li>אבגk</li></ul><hr /><ul><li>דהו</li></ul>"
+  },
+  "K8 beside lists, rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>אבג</li></ul><hr><ul><li>דהו</li></ul>",
+    "caret": "text:אבג@0",
+    "write": "<ul><li>kאבג</li></ul><hr /><ul><li>דהו</li></ul>"
+  },
+  "K8 lined TRT, ltr then rtl | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:דהו@3",
+    "write": "<ul><li>Pw</li><li>T0w<hr />דהוk</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, ltr then rtl | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:Nw@0",
+    "write": "<ul><li>Pw</li><li>T0w<hr />דהו</li><li>kNw</li></ul>"
+  },
+  "K8 lined TRT, ltr then rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:T0w@0",
+    "write": "<ul><li>Pw</li><li>kT0w<hr />דהו</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, ltr then rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:Pw@0",
+    "write": "<ul><li>kPw</li><li>T0w<hr />דהו</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, ltr | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:T2w@0",
+    "write": "<ul><li>Pw</li><li>T0w<hr />kT2w</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, ltr | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:Nw@0",
+    "write": "<ul><li>Pw</li><li>T0w<hr />T2w</li><li>kNw</li></ul>"
+  },
+  "K8 lined TRT, ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:T0w@3",
+    "write": "<ul><li>Pw</li><li>T0wk<hr />T2w</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>T0w<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:Pw@2",
+    "write": "<ul><li>Pwk</li><li>T0w<hr />T2w</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, rtl then ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:אבג@0",
+    "write": "<ul><li>Pw</li><li>kאבג<hr />T2w</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, rtl then ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:Pw@2",
+    "write": "<ul><li>Pwk</li><li>אבג<hr />T2w</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, rtl then ltr | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:T2w@2",
+    "write": "<ul><li>Pw</li><li>אבג<hr />T2kw</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, rtl then ltr | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>T2w</li><li>Nw</li></ul>",
+    "caret": "text:Nw@2",
+    "write": "<ul><li>Pw</li><li>אבג<hr />T2w</li><li>Nwk</li></ul>"
+  },
+  "K8 lined TRT, rtl | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:דהו@0",
+    "write": "<ul><li>Pw</li><li>אבג<hr />kדהו</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, rtl | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:Nw@2",
+    "write": "<ul><li>Pw</li><li>אבג<hr />דהו</li><li>Nwk</li></ul>"
+  },
+  "K8 lined TRT, rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:אבג@3",
+    "write": "<ul><li>Pw</li><li>אבגk<hr />דהו</li><li>Nw</li></ul>"
+  },
+  "K8 lined TRT, rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Pw</li><li>אבג<hr>דהו</li><li>Nw</li></ul>",
+    "caret": "text:Pw@0",
+    "write": "<ul><li>kPw</li><li>אבג<hr />דהו</li><li>Nw</li></ul>"
+  },
+  "K8 lined quote, ltr then rtl | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote>T0w<hr>דהו</blockquote>",
+    "caret": "text:דהו@3",
+    "write": "<blockquote>T0w<hr />דהוk</blockquote>"
+  },
+  "K8 lined quote, ltr then rtl | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote>T0w<hr>דהו</blockquote>",
+    "caret": "text:דהו@3",
+    "write": "<blockquote>T0w<hr />דהוk</blockquote>"
+  },
+  "K8 lined quote, ltr then rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote>T0w<hr>דהו</blockquote>",
+    "caret": "text:T0w@3",
+    "write": "<blockquote>T0wk<hr />דהו</blockquote>"
+  },
+  "K8 lined quote, ltr then rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote>T0w<hr>דהו</blockquote>",
+    "caret": "text:T0w@0",
+    "write": "<blockquote>kT0w<hr />דהו</blockquote>"
+  },
+  "K8 lined quote, ltr | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote>T0w<hr>T2w</blockquote>",
+    "caret": "text:T2w@0",
+    "write": "<blockquote>T0w<hr />kT2w</blockquote>"
+  },
+  "K8 lined quote, ltr | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote>T0w<hr>T2w</blockquote>",
+    "caret": "text:T2w@3",
+    "write": "<blockquote>T0w<hr />T2wk</blockquote>"
+  },
+  "K8 lined quote, ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote>T0w<hr>T2w</blockquote>",
+    "caret": "text:T0w@3",
+    "write": "<blockquote>T0wk<hr />T2w</blockquote>"
+  },
+  "K8 lined quote, ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote>T0w<hr>T2w</blockquote>",
+    "caret": "text:T0w@0",
+    "write": "<blockquote>kT0w<hr />T2w</blockquote>"
+  },
+  "K8 lined quote, rtl then ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote>אבג<hr>T2w</blockquote>",
+    "caret": "text:אבג@3",
+    "write": "<blockquote>אבגk<hr />T2w</blockquote>"
+  },
+  "K8 lined quote, rtl then ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote>אבג<hr>T2w</blockquote>",
+    "caret": "text:אבג@0",
+    "write": "<blockquote>kאבג<hr />T2w</blockquote>"
+  },
+  "K8 lined quote, rtl then ltr | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote>אבג<hr>T2w</blockquote>",
+    "caret": "text:T2w@3",
+    "write": "<blockquote>אבג<hr />T2wk</blockquote>"
+  },
+  "K8 lined quote, rtl then ltr | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote>אבג<hr>T2w</blockquote>",
+    "caret": "text:T2w@3",
+    "write": "<blockquote>אבג<hr />T2wk</blockquote>"
+  },
+  "K8 lined quote, rtl | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote>אבג<hr>דהו</blockquote>",
+    "caret": "text:דהו@0",
+    "write": "<blockquote>אבג<hr />kדהו</blockquote>"
+  },
+  "K8 lined quote, rtl | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote>אבג<hr>דהו</blockquote>",
+    "caret": "text:דהו@3",
+    "write": "<blockquote>אבג<hr />דהוk</blockquote>"
+  },
+  "K8 lined quote, rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote>אבג<hr>דהו</blockquote>",
+    "caret": "text:אבג@3",
+    "write": "<blockquote>אבגk<hr />דהו</blockquote>"
+  },
+  "K8 lined quote, rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote>אבג<hr>דהו</blockquote>",
+    "caret": "text:אבג@0",
+    "write": "<blockquote>kאבג<hr />דהו</blockquote>"
+  },
+  "K8 nested item, ltr then rtl | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>דהו</li></ul></li></ul>",
+    "caret": "text:דהו@3",
+    "write": "<ul><li>Aw<ul><li>T0w<hr />דהוk</li></ul></li></ul>"
+  },
+  "K8 nested item, ltr then rtl | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>דהו</li></ul></li></ul>",
+    "caret": "text:דהו@3",
+    "write": "<ul><li>Aw<ul><li>T0w<hr />דהוk</li></ul></li></ul>"
+  },
+  "K8 nested item, ltr then rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>דהו</li></ul></li></ul>",
+    "caret": "text:T0w@1",
+    "write": "<ul><li>Aw<ul><li>Tk0w<hr />דהו</li></ul></li></ul>"
+  },
+  "K8 nested item, ltr then rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>דהו</li></ul></li></ul>",
+    "caret": "text:Aw@0",
+    "write": "<ul><li>kAw<ul><li>T0w<hr />דהו</li></ul></li></ul>"
+  },
+  "K8 nested item, ltr | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>T2w</li></ul></li></ul>",
+    "caret": "text:T2w@0",
+    "write": "<ul><li>Aw<ul><li>T0w<hr />kT2w</li></ul></li></ul>"
+  },
+  "K8 nested item, ltr | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>T2w</li></ul></li></ul>",
+    "caret": "text:T2w@3",
+    "write": "<ul><li>Aw<ul><li>T0w<hr />T2wk</li></ul></li></ul>"
+  },
+  "K8 nested item, ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>T2w</li></ul></li></ul>",
+    "caret": "text:T0w@3",
+    "write": "<ul><li>Aw<ul><li>T0wk<hr />T2w</li></ul></li></ul>"
+  },
+  "K8 nested item, ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>T0w<hr>T2w</li></ul></li></ul>",
+    "caret": "text:Aw@2",
+    "write": "<ul><li>Awk<ul><li>T0w<hr />T2w</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl then ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>T2w</li></ul></li></ul>",
+    "caret": "text:אבג@0",
+    "write": "<ul><li>Aw<ul><li>kאבג<hr />T2w</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl then ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>T2w</li></ul></li></ul>",
+    "caret": "text:Aw@2",
+    "write": "<ul><li>Awk<ul><li>אבג<hr />T2w</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl then ltr | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>T2w</li></ul></li></ul>",
+    "caret": "text:T2w@2",
+    "write": "<ul><li>Aw<ul><li>אבג<hr />T2kw</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl then ltr | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>T2w</li></ul></li></ul>",
+    "caret": "text:T2w@3",
+    "write": "<ul><li>Aw<ul><li>אבג<hr />T2wk</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>דהו</li></ul></li></ul>",
+    "caret": "text:דהו@0",
+    "write": "<ul><li>Aw<ul><li>אבג<hr />kדהו</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>דהו</li></ul></li></ul>",
+    "caret": "text:דהו@3",
+    "write": "<ul><li>Aw<ul><li>אבג<hr />דהוk</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>דהו</li></ul></li></ul>",
+    "caret": "text:אבג@3",
+    "write": "<ul><li>Aw<ul><li>אבגk<hr />דהו</li></ul></li></ul>"
+  },
+  "K8 nested item, rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<ul><li>Aw<ul><li>אבג<hr>דהו</li></ul></li></ul>",
+    "caret": "text:Aw@0",
+    "write": "<ul><li>kAw<ul><li>אבג<hr />דהו</li></ul></li></ul>"
+  },
+  "K8 quote between paragraphs, ltr then rtl | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:דהו@3",
+    "write": "<blockquote><p>T0w</p><hr /><p>דהוk</p></blockquote>"
+  },
+  "K8 quote between paragraphs, ltr then rtl | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:דהו@3",
+    "write": "<blockquote><p>T0w</p><hr /><p>דהוk</p></blockquote>"
+  },
+  "K8 quote between paragraphs, ltr then rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:T0w@3",
+    "write": "<blockquote><p>T0wk</p><hr /><p>דהו</p></blockquote>"
+  },
+  "K8 quote between paragraphs, ltr then rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:T0w@0",
+    "write": "<blockquote><p>kT0w</p><hr /><p>דהו</p></blockquote>"
+  },
+  "K8 quote between paragraphs, ltr | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:T2w@0",
+    "write": "<blockquote><p>T0w</p><hr /><p>kT2w</p></blockquote>"
+  },
+  "K8 quote between paragraphs, ltr | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:T2w@3",
+    "write": "<blockquote><p>T0w</p><hr /><p>T2wk</p></blockquote>"
+  },
+  "K8 quote between paragraphs, ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:T0w@3",
+    "write": "<blockquote><p>T0wk</p><hr /><p>T2w</p></blockquote>"
+  },
+  "K8 quote between paragraphs, ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote><p>T0w</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:T0w@0",
+    "write": "<blockquote><p>kT0w</p><hr /><p>T2w</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl then ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:אבג@3",
+    "write": "<blockquote><p>אבגk</p><hr /><p>T2w</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl then ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:אבג@0",
+    "write": "<blockquote><p>kאבג</p><hr /><p>T2w</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl then ltr | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:T2w@3",
+    "write": "<blockquote><p>אבג</p><hr /><p>T2wk</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl then ltr | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>T2w</p></blockquote>",
+    "caret": "text:T2w@3",
+    "write": "<blockquote><p>אבג</p><hr /><p>T2wk</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:דהו@0",
+    "write": "<blockquote><p>אבג</p><hr /><p>kדהו</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:דהו@3",
+    "write": "<blockquote><p>אבג</p><hr /><p>דהוk</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:אבג@3",
+    "write": "<blockquote><p>אבגk</p><hr /><p>דהו</p></blockquote>"
+  },
+  "K8 quote between paragraphs, rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<blockquote><p>אבג</p><hr><p>דהו</p></blockquote>",
+    "caret": "text:אבג@0",
+    "write": "<blockquote><p>kאבג</p><hr /><p>דהו</p></blockquote>"
+  },
+  "K8 root, ltr then rtl | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<p>T0w</p><hr><p>דהו</p>",
+    "caret": "text:דהו@3",
+    "write": "<p>T0w</p><hr /><p>דהוk</p>"
+  },
+  "K8 root, ltr then rtl | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<p>T0w</p><hr><p>דהו</p>",
+    "caret": "text:דהו@3",
+    "write": "<p>T0w</p><hr /><p>דהוk</p>"
+  },
+  "K8 root, ltr then rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<p>T0w</p><hr><p>דהו</p>",
+    "caret": "text:T0w@3",
+    "write": "<p>T0wk</p><hr /><p>דהו</p>"
+  },
+  "K8 root, ltr then rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<p>T0w</p><hr><p>דהו</p>",
+    "caret": "text:T0w@0",
+    "write": "<p>kT0w</p><hr /><p>דהו</p>"
+  },
+  "K8 root, ltr | click in T0w@0 | ArrowDown x1, then a letter": {
+    "stored": "<p>T0w</p><hr><p>T2w</p>",
+    "caret": "text:T2w@0",
+    "write": "<p>T0w</p><hr /><p>kT2w</p>"
+  },
+  "K8 root, ltr | click in T0w@0 | ArrowDown x2, then a letter": {
+    "stored": "<p>T0w</p><hr><p>T2w</p>",
+    "caret": "text:T2w@3",
+    "write": "<p>T0w</p><hr /><p>T2wk</p>"
+  },
+  "K8 root, ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<p>T0w</p><hr><p>T2w</p>",
+    "caret": "text:T0w@3",
+    "write": "<p>T0wk</p><hr /><p>T2w</p>"
+  },
+  "K8 root, ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<p>T0w</p><hr><p>T2w</p>",
+    "caret": "text:T0w@0",
+    "write": "<p>kT0w</p><hr /><p>T2w</p>"
+  },
+  "K8 root, rtl then ltr | click in T2w@end | ArrowUp x1, then a letter": {
+    "stored": "<p>אבג</p><hr><p>T2w</p>",
+    "caret": "text:אבג@3",
+    "write": "<p>אבגk</p><hr /><p>T2w</p>"
+  },
+  "K8 root, rtl then ltr | click in T2w@end | ArrowUp x2, then a letter": {
+    "stored": "<p>אבג</p><hr><p>T2w</p>",
+    "caret": "text:אבג@0",
+    "write": "<p>kאבג</p><hr /><p>T2w</p>"
+  },
+  "K8 root, rtl then ltr | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<p>אבג</p><hr><p>T2w</p>",
+    "caret": "text:T2w@3",
+    "write": "<p>אבג</p><hr /><p>T2wk</p>"
+  },
+  "K8 root, rtl then ltr | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<p>אבג</p><hr><p>T2w</p>",
+    "caret": "text:T2w@3",
+    "write": "<p>אבג</p><hr /><p>T2wk</p>"
+  },
+  "K8 root, rtl | click in אבג@0 | ArrowDown x1, then a letter": {
+    "stored": "<p>אבג</p><hr><p>דהו</p>",
+    "caret": "text:דהו@0",
+    "write": "<p>אבג</p><hr /><p>kדהו</p>"
+  },
+  "K8 root, rtl | click in אבג@0 | ArrowDown x2, then a letter": {
+    "stored": "<p>אבג</p><hr><p>דהו</p>",
+    "caret": "text:דהו@3",
+    "write": "<p>אבג</p><hr /><p>דהוk</p>"
+  },
+  "K8 root, rtl | click in דהו@end | ArrowUp x1, then a letter": {
+    "stored": "<p>אבג</p><hr><p>דהו</p>",
+    "caret": "text:אבג@3",
+    "write": "<p>אבגk</p><hr /><p>דהו</p>"
+  },
+  "K8 root, rtl | click in דהו@end | ArrowUp x2, then a letter": {
+    "stored": "<p>אבג</p><hr><p>דהו</p>",
+    "caret": "text:אבג@0",
+    "write": "<p>kאבג</p><hr /><p>דהו</p>"
+  }
+}
