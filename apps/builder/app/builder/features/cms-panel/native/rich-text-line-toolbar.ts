@@ -330,6 +330,27 @@ export const $unwrapListLinesAtCaret = (): void => {
 };
 
 /**
+ * A new rule directly before `node`, at the root: every ancestor that
+ * `node` starts is passed, and the first one it does not start is split
+ * before it, so no empty copy is made on either side (T2).
+ */
+const $ruleBefore = (node: LexicalNode) => {
+  let parent: ElementNode = node.getParentOrThrow();
+  let offset = node.getIndexWithinParent();
+  while ($isRootOrShadowRoot(parent) === false && offset === 0) {
+    offset = parent.getIndexWithinParent();
+    parent = parent.getParentOrThrow();
+  }
+  const rule = $createHorizontalRuleNode();
+  if ($isRootOrShadowRoot(parent)) {
+    parent.getChildAtIndex(offset)?.insertBefore(rule);
+  } else {
+    const [, right] = $splitNode(parent, offset);
+    right.insertBefore(rule);
+  }
+};
+
+/**
  * Divider (T2, F6; 15.8, U4, U5, U6): the rule's place at a collapsed caret.
  * The split goes up to the root at the caret and the rule stands at the
  * root between the halves; a half that would hold nothing is not made, so
@@ -346,6 +367,10 @@ export const $unwrapListLinesAtCaret = (): void => {
  *   caret in it (U4); otherwise the caret is at the start of what follows.
  * - An ordered list split by the rule counts from 1 again: no start value
  *   is stored (U6).
+ * - At the point before a quote's leading rule, U1's paragraph is made in
+ *   the quote with the caret in it and the rule goes before the quote; at
+ *   the point after a quote's last rule, the paragraph is made there and
+ *   the rule goes after the quote (O22).
  *
  * Over a range (U13) it acts as at a collapsed caret at the range's start,
  * its first point in document order whichever end is the anchor, with that
@@ -370,10 +395,24 @@ export const $divider = (): boolean => {
   // (O5). Where that paragraph is the last child of a quote, Divider acts
   // as at a caret in a quote's empty last paragraph (T2, U5): the paragraph
   // stays where it was made and the rule goes after it, so no empty quote,
-  // item or list copy is left
+  // item or list copy is left. Where it is the first child of a quote (the
+  // point before a quote's leading rule), the mirror: the paragraph stays
+  // in the quote with the caret in it, and the rule goes before the quote,
+  // split up to the root at that edge (T2, U13)
   if ($paragraphAtCaretWithNoTextPlace()) {
     const made = $getSelection();
     const paragraph = $isRangeSelection(made) ? made.anchor.getNode() : null;
+    const quote = paragraph?.getParent() ?? null;
+    if (
+      paragraph !== null &&
+      $isQuoteNode(quote) &&
+      paragraph.getPreviousSibling() === null &&
+      paragraph.getNextSibling() !== null
+    ) {
+      $ruleBefore(quote);
+      paragraph.selectStart();
+      return true;
+    }
     if (
       paragraph === null ||
       paragraph.getNextSibling() !== null ||
