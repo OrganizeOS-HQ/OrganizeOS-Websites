@@ -1389,7 +1389,7 @@
     "write": "<ul><li>Pw</li><li>T0w<blockquote>X1w</blockquote></li></ul><hr /><ul><li><blockquote><hr /></blockquote>T2w</li><li>Nw</li></ul>",
     "calls": 1,
     "caret": "element:quote@0",
-    "typed": "<ul><li>Pw</li><li>T0w<blockquote>X1w</blockquote></li></ul><hr /><ul><li><blockquote>k<hr /></blockquote>T2w</li><li>Nw</li></ul>"
+    "typed": "<ul><li>Pw</li><li>T0w<blockquote>X1w</blockquote></li></ul><hr /><ul><li><blockquote><p>k</p><hr /></blockquote>T2w</li><li>Nw</li></ul>"
   },
   "TQT in item el1 Enter": {
     "write": "<ul><li>Pw</li><li>T0w<blockquote>X1w<p></p><hr /></blockquote>T2w</li><li>Nw</li></ul>",
