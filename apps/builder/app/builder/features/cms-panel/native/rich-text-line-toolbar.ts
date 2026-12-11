@@ -24,7 +24,11 @@ import {
   isLinedContainer,
 } from "./rich-text-line-node";
 import { $unwrapLines } from "./rich-text-line-normalise";
-import { $paragraphAtCaretWithNoTextPlace } from "./rich-text-line-points";
+import {
+  $paragraphAtCaretWithNoTextPlace,
+  $resolveLinedPoints,
+} from "./rich-text-line-points";
+import { $endsInOrder } from "./rich-text-line-removal";
 import { RICH_TEXT_MAX_DEPTH } from "./rich-text-nodes";
 
 export type BlockType = "paragraph" | "h2" | "h3" | "h4" | "quote" | "code";
@@ -343,9 +347,24 @@ export const $unwrapListLinesAtCaret = (): void => {
  * - An ordered list split by the rule counts from 1 again: no start value
  *   is stored (U6).
  *
- * The removal mark runs before it on the same command.
+ * Over a range (U13) it acts as at a collapsed caret at the range's start,
+ * its first point in document order whichever end is the anchor, with that
+ * caret's resolution; the range's content is kept. No removal mark runs on
+ * this command.
  */
 export const $divider = (): boolean => {
+  // U13: collapse to the range's start first, so no path below, and no
+  // handler after this one, acts at the range or at its focus
+  const selected = $getSelection();
+  if ($isRangeSelection(selected) && selected.isCollapsed() === false) {
+    const { start } = $endsInOrder(selected);
+    const { key, offset, type } = start;
+    selected.anchor.set(key, offset, type);
+    selected.focus.set(key, offset, type);
+    // the place a caret set at that point takes (D18 in a lined container,
+    // section 6's edge-caret row elsewhere)
+    $resolveLinedPoints(true);
+  }
   // U1: at a caret beside a rule or figure with no text place on its side,
   // Divider acts in a new paragraph made there, with the head's write in it
   // (O5). Where that paragraph is the last child of a quote, Divider acts
@@ -364,18 +383,6 @@ export const $divider = (): boolean => {
     }
   }
   const selection = $getSelection();
-  // Divider over a range keeps the head's write: the lines of the
-  // containers its ends stand in give way for this update (A4)
-  if ($isRangeSelection(selection) && selection.isCollapsed() === false) {
-    for (const point of [selection.anchor, selection.focus]) {
-      const line = $findMatchingParent(point.getNode(), $isCmsLineNode);
-      const container = line?.getParent() ?? null;
-      if (container !== null && container.isAttached()) {
-        $unwrapLines(container.getChildren());
-      }
-    }
-    return false;
-  }
   if ($isRangeSelection(selection) === false) {
     return false;
   }

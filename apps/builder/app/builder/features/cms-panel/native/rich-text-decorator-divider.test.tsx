@@ -2,7 +2,8 @@
 // U4 (the end of the content's last block that is not a root paragraph),
 // U5 (an empty block) and U6 (an ordered list counts from 1 again). The
 // cells are Task 2 Step 5's, measured at `<base>`; a cell `<base>` already
-// meets is titled a control. Every cell goes through `expectEdit`: the
+// meets is titled a control. Task 6b (U13): Divider over a range acts as at
+// a collapsed caret at the range's start, in both directions. Every cell goes through `expectEdit`: the
 // write, one onChange, undo, redo, no console error, each step under
 // 2,000 ms and the fixed point.
 import { describe, expect, test } from "vitest";
@@ -10,12 +11,18 @@ import { act } from "react-dom/test-utils";
 import { userEvent } from "@vitest/browser/context";
 import { $getRoot, $isElementNode, type LexicalNode } from "lexical";
 import {
+  DIVIDER_RANGE_CELLS,
+  rangeBetween,
+} from "./rich-text-decorator-cells-divider-range";
+import {
   at,
   beside,
   button,
   caretKey,
   clickItemCorner,
   expectEdit,
+  IMG,
+  keys,
   nodeAfter,
   type Step,
   then,
@@ -1225,6 +1232,173 @@ describe("T2, U1, U5: Divider in a quote that ends in a rule", () => {
         caret: one.caret,
         typed: one.typed,
         source: one.by,
+      });
+    });
+  }
+});
+
+/** The place left a range (not collapsed). */
+const expectRange: Step = async () => {
+  expect(caretKey(), "a range").toContain("|");
+};
+
+// R2, Task 6b (U13): Divider over a non-collapsed range acts as Divider at
+// a collapsed caret at the range's start, whichever end is the anchor; the
+// range's content is kept, and one undo restores the range with its
+// direction. Each cell runs forward and as its reversed twin with the same
+// write, caret and letter after; a direction `<base>` already writes is
+// titled a control.
+describe("U13: Divider over a range acts at the range's start", () => {
+  for (const one of DIVIDER_RANGE_CELLS) {
+    for (const direction of ["forward", "backward"] as const) {
+      const control = one.controls.includes(direction);
+      const rule = `U13, T2${one.by === undefined ? "" : `, ${one.by}`}`;
+      const title = `${control ? "control: " : ""}${one.name}, ${direction}${control ? "" : ` (${rule})`}`;
+      const range =
+        direction === "forward"
+          ? rangeBetween(one.start, one.end)
+          : rangeBetween(one.end, one.start);
+      test(title, async () => {
+        await expectEdit({
+          stored: one.stored,
+          // a range that holds nothing is collapsed by Lexical as it is set
+          place:
+            one.name === "nothing once resolved"
+              ? range
+              : then(range, expectRange),
+          action: button("Divider"),
+          write: one.write,
+          calls: 1,
+          caret: one.caret,
+          typed: one.typed,
+          source: rule,
+        });
+      });
+    }
+  }
+});
+
+// The same rule for a range a person makes by keys: Shift+Home from the end
+// of a text led by an image (the range stops after the image), and Ctrl+A;
+// each with its reversed twin set by code
+const IMAGE_LED = `<p>Pw</p><p>${IMG}T1w</p>`;
+const LINED_IMAGE_LED = LI(`${IMG}T1w<hr>`);
+const ROOT_TWO = "<p>T0w</p><p>T1w</p>";
+const LIST_TWO = "<ul><li>Pw</li><li>Nw</li></ul>";
+const shiftHome = (word: string) =>
+  then(at(word), keys("{Shift>}{Home}{/Shift}"), expectRange);
+const selectAll = (word: string) =>
+  then(at(word, 1), keys("{Control>}a{/Control}"), expectRange);
+const byCodeRange = (from: string, fromAt: number, to: string, toAt: number) =>
+  then(
+    rangeBetween({ text: from, offset: fromAt }, { text: to, offset: toAt }),
+    expectRange
+  );
+
+type KeyCell = {
+  name: string;
+  stored: string;
+  place: Step;
+  placed: string;
+  write: string;
+  caret: string;
+  typed: string;
+  control?: true;
+};
+
+const KEY_CELLS: KeyCell[] = [
+  {
+    name: "Shift+Home in a paragraph led by an image",
+    stored: IMAGE_LED,
+    place: shiftHome("T1w"),
+    placed: "text:T1w@3|text:T1w@0",
+    write: "<p>Pw</p><p><img /></p><hr /><p>T1w</p>",
+    caret: "text:T1w@0",
+    typed: "<p>Pw</p><p><img /></p><hr /><p>kT1w</p>",
+    control: true,
+  },
+  {
+    name: "Shift+Home in a paragraph led by an image, reversed",
+    stored: IMAGE_LED,
+    place: byCodeRange("T1w", 0, "T1w", 3),
+    placed: "text:T1w@0|text:T1w@3",
+    write: "<p>Pw</p><p><img /></p><hr /><p>T1w</p>",
+    caret: "text:T1w@0",
+    typed: "<p>Pw</p><p><img /></p><hr /><p>kT1w</p>",
+  },
+  {
+    name: "Shift+Home in a lined item led by an image",
+    stored: LINED_IMAGE_LED,
+    place: shiftHome("T1w"),
+    placed: "text:T1w@3|text:T1w@0",
+    write:
+      "<ul><li>Pw</li><li><img /></li></ul><hr /><ul><li>T1w<hr /></li><li>Nw</li></ul>",
+    caret: "text:T1w@0",
+    typed:
+      "<ul><li>Pw</li><li><img /></li></ul><hr /><ul><li>kT1w<hr /></li><li>Nw</li></ul>",
+    control: true,
+  },
+  {
+    name: "Shift+Home in a lined item led by an image, reversed",
+    stored: LINED_IMAGE_LED,
+    place: byCodeRange("T1w", 0, "T1w", 3),
+    placed: "text:T1w@0|text:T1w@3",
+    write:
+      "<ul><li>Pw</li><li><img /></li></ul><hr /><ul><li>T1w<hr /></li><li>Nw</li></ul>",
+    caret: "text:T1w@0",
+    typed:
+      "<ul><li>Pw</li><li><img /></li></ul><hr /><ul><li>kT1w<hr /></li><li>Nw</li></ul>",
+  },
+  {
+    name: "Ctrl+A over two paragraphs",
+    stored: ROOT_TWO,
+    place: selectAll("T0w"),
+    placed: "text:T0w@0|text:T1w@3",
+    write: "<hr /><p>T0w</p><p>T1w</p>",
+    caret: "text:T0w@0",
+    typed: "<hr /><p>kT0w</p><p>T1w</p>",
+  },
+  {
+    name: "Ctrl+A over two paragraphs, reversed",
+    stored: ROOT_TWO,
+    place: byCodeRange("T1w", 3, "T0w", 0),
+    placed: "text:T1w@3|text:T0w@0",
+    write: "<hr /><p>T0w</p><p>T1w</p>",
+    caret: "text:T0w@0",
+    typed: "<hr /><p>kT0w</p><p>T1w</p>",
+  },
+  {
+    name: "Ctrl+A over a list",
+    stored: LIST_TWO,
+    place: selectAll("Pw"),
+    placed: "text:Pw@0|text:Nw@2",
+    write: "<hr /><ul><li>Pw</li><li>Nw</li></ul>",
+    caret: "text:Pw@0",
+    typed: "<hr /><ul><li>kPw</li><li>Nw</li></ul>",
+  },
+  {
+    name: "Ctrl+A over a list, reversed",
+    stored: LIST_TWO,
+    place: byCodeRange("Nw", 2, "Pw", 0),
+    placed: "text:Nw@2|text:Pw@0",
+    write: "<hr /><ul><li>Pw</li><li>Nw</li></ul>",
+    caret: "text:Pw@0",
+    typed: "<hr /><ul><li>kPw</li><li>Nw</li></ul>",
+  },
+];
+
+describe("U13: Divider over a range made by keys", () => {
+  for (const one of KEY_CELLS) {
+    test(`${one.control ? "control: " : ""}${one.name}${one.control ? "" : " (U13, T2)"}`, async () => {
+      await expectEdit({
+        stored: one.stored,
+        place: then(one.place, expectCaret(one.placed)),
+        action: button("Divider"),
+        write: one.write,
+        calls: 1,
+        caret: one.caret,
+        typed: one.typed,
+        source: "U13, T2",
       });
     });
   }

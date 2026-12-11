@@ -197,9 +197,10 @@ export const COMMAND_ORDER: ReadonlyArray<CommandOrderRow> = [
     ],
   },
   {
+    // U13: Divider removes nothing, over a range too; the row marks the edit
     command: "INSERT_HORIZONTAL_RULE_COMMAND",
     priority: "CRITICAL",
-    handlers: ["removal.mark", "toolbar.divider"],
+    handlers: ["toolbar.divider"],
   },
   {
     command: "PASTE_COMMAND",
