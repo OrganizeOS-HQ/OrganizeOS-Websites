@@ -133,7 +133,7 @@ export const $refuseParagraphInQuote = (): boolean => {
  * `INTERNAL_$isBlock`): a block decorator, or a block element whose first
  * child is inline content or nothing.
  */
-const $isReplacedBlock = (node: LexicalNode) => {
+export const $isReplacedBlock = (node: LexicalNode) => {
   if ($isDecoratorNode(node)) {
     return node.isInline() === false;
   }
@@ -329,6 +329,9 @@ export const $unwrapListLinesAtCaret = (): void => {
   }
 };
 
+const $isEmptyParagraph = (node: LexicalNode) =>
+  $isParagraphNode(node) && node.getChildrenSize() === 0;
+
 /**
  * A new rule directly before `node`, at the root: every ancestor that
  * `node` starts is passed, and the first one it does not start is split
@@ -367,6 +370,11 @@ const $ruleBefore = (node: LexicalNode) => {
  *   caret in it (U4); otherwise the caret is at the start of what follows.
  * - An ordered list split by the rule counts from 1 again: no start value
  *   is stored (U6).
+ * - In a quote, a half that would hold only empty paragraphs is not split
+ *   off: they stay in the quote and the rule goes before the quote where
+ *   only empty paragraphs precede the caret's place, after it where only
+ *   empty paragraphs follow (U14). A quote that holds only empty
+ *   paragraphs gets the rule after it from its last paragraph (U5).
  * - At the point before a quote's leading rule, U1's paragraph is made in
  *   the quote with the caret in it and the rule goes before the quote; at
  *   the point after a quote's last rule, the paragraph is made there and
@@ -460,6 +468,8 @@ export const $divider = (): boolean => {
   } else {
     return false;
   }
+  // the caret as it stands, for a rule that goes before its quote (U14)
+  const caret = { key: point.key, offset: point.offset, type: point.type };
   // U5: an empty block stays, the rule directly after it
   if (node.getChildrenSize() === 0 && $isRootOrShadowRoot(node) === false) {
     offset = node.getIndexWithinParent() + 1;
@@ -468,8 +478,22 @@ export const $divider = (): boolean => {
   // climb while the caret is at a node's edge; where it stands inside
   // one, the split takes it up to the root
   let rootParagraphEnd = false;
+  let beforeQuote = false;
   while ($isRootOrShadowRoot(node) === false) {
     const parent: ElementNode = node.getParentOrThrow();
+    // U14: a quote is not split where one half would hold only empty
+    // paragraphs; they stay in the quote and the rule goes outside it on
+    // that side (before it where only empty paragraphs precede, after it
+    // where only empty paragraphs follow)
+    if ($isQuoteNode(node) && offset > 0 && offset < node.getChildrenSize()) {
+      const children = node.getChildren();
+      if (children.slice(0, offset).every($isEmptyParagraph)) {
+        offset = 0;
+        beforeQuote = true;
+      } else if (children.slice(offset).every($isEmptyParagraph)) {
+        offset = node.getChildrenSize();
+      }
+    }
     if (offset === 0) {
       offset = node.getIndexWithinParent();
     } else if (offset >= node.getChildrenSize()) {
@@ -493,7 +517,14 @@ export const $divider = (): boolean => {
     right.insertBefore(rule);
   }
   const next = rule.getNextSibling();
-  if (rootParagraphEnd || next === null) {
+  if (beforeQuote) {
+    // the caret stays where it was, in the quote after the new rule
+    const stays = $getSelection();
+    if ($isRangeSelection(stays)) {
+      stays.anchor.set(caret.key, caret.offset, caret.type);
+      stays.focus.set(caret.key, caret.offset, caret.type);
+    }
+  } else if (rootParagraphEnd || next === null) {
     const paragraph = $createParagraphNode();
     rule.insertAfter(paragraph);
     paragraph.select();
