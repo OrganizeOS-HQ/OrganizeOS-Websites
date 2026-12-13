@@ -145,6 +145,7 @@ import {
 } from "./rich-text-line-points";
 import { $rangeEndsIntoText } from "./rich-text-line-removal";
 import {
+  $isReplacedBlock,
   $paragraphChangesNothing,
   $quotedLineContent,
   $refuseBlockTypeOnLine,
@@ -530,6 +531,20 @@ const setBlockType = (editor: LexicalEditor, block: BlockType) => {
     const kept = [selection.anchor, selection.focus].map((point) =>
       $keptByNodeBeside(point)
     );
+    // U15: the blocks the command replaces, in the order it makes their
+    // replacements (the selection's blocks, then the anchor's own block),
+    // so an end in an empty item is kept in the block made for that item
+    const replaced = selection.getNodes().filter($isReplacedBlock);
+    const anchorBlock = $findMatchingParent(
+      selection.anchor.getNode(),
+      $isReplacedBlock
+    );
+    if (anchorBlock !== null && replaced.includes(anchorBlock) === false) {
+      replaced.push(anchorBlock);
+    }
+    const madeFor = [selection.anchor, selection.focus].map((point) =>
+      replaced.findIndex((node) => node.getKey() === point.key)
+    );
     const made: ElementNode[] = [];
     const before = $quotedLineContent();
     $setBlocksType(selection, () => {
@@ -556,10 +571,18 @@ const setBlockType = (editor: LexicalEditor, block: BlockType) => {
         if (at === undefined) {
           continue;
         }
-        // an empty item: the one block made in its place
-        const holder = at.node === undefined ? made[0] : at.node.getParent();
+        // an empty item: the block made in its place (U15: one of several
+        // where the range holds more blocks)
+        const holder =
+          at.node === undefined
+            ? made.length === replaced.length && madeFor[index] !== -1
+              ? made[madeFor[index]]
+              : made.length === 1
+                ? made[0]
+                : undefined
+            : at.node.getParent();
         if (
-          (at.node === undefined && made.length !== 1) ||
+          holder === undefined ||
           $isElementNode(holder) === false ||
           holder.isAttached() === false
         ) {
