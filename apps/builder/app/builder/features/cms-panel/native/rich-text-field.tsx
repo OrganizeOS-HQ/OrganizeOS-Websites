@@ -533,8 +533,12 @@ const setBlockType = (editor: LexicalEditor, block: BlockType) => {
     );
     // U15: the blocks the command replaces, in the order it makes their
     // replacements (the selection's blocks, then the anchor's own block),
-    // so an end in an empty item is kept in the block made for that item
-    const replaced = selection.getNodes().filter($isReplacedBlock);
+    // so an end in an empty item is kept in the block made for that item.
+    // A rule or a figure in the range stays as it is: no block is made for
+    // it, so it is not counted
+    const replaced = selection
+      .getNodes()
+      .filter((node) => $isElementNode(node) && $isReplacedBlock(node));
     const anchorBlock = $findMatchingParent(
       selection.anchor.getNode(),
       $isReplacedBlock
