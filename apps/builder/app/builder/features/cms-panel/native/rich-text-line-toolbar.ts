@@ -1,7 +1,8 @@
 // The Divider handler, Block type's line rules and list off's unwrap.
+import { $isCodeNode } from "@lexical/code";
 import { $isListItemNode, $isListNode } from "@lexical/list";
 import { $createHorizontalRuleNode } from "@lexical/react/LexicalHorizontalRuleNode";
-import { $isQuoteNode } from "@lexical/rich-text";
+import { $isHeadingNode, $isQuoteNode } from "@lexical/rich-text";
 import { $dfs, $findMatchingParent } from "@lexical/utils";
 import {
   $createParagraphNode,
@@ -329,8 +330,14 @@ export const $unwrapListLinesAtCaret = (): void => {
   }
 };
 
-const $isEmptyParagraph = (node: LexicalNode) =>
-  $isParagraphNode(node) && node.getChildrenSize() === 0;
+/** An empty block: a paragraph, heading or code block with nothing in it. */
+const $isEmptyBlock = (node: LexicalNode) =>
+  ($isParagraphNode(node) || $isHeadingNode(node) || $isCodeNode(node)) &&
+  node.getChildrenSize() === 0;
+
+/** A quote that holds only empty blocks. */
+const $isQuoteOfEmptyBlocks = (node: LexicalNode) =>
+  $isQuoteNode(node) && node.getChildren().every($isEmptyBlock);
 
 /**
  * A new rule directly before `node`, at the root: every ancestor that
@@ -370,11 +377,19 @@ const $ruleBefore = (node: LexicalNode) => {
  *   caret in it (U4); otherwise the caret is at the start of what follows.
  * - An ordered list split by the rule counts from 1 again: no start value
  *   is stored (U6).
- * - In a quote, a half that would hold only empty paragraphs is not split
- *   off: they stay in the quote and the rule goes before the quote where
- *   only empty paragraphs precede the caret's place, after it where only
- *   empty paragraphs follow (U14). A quote that holds only empty
- *   paragraphs gets the rule after it from its last paragraph (U5).
+ * - In a quote, a half that would hold only empty blocks (paragraphs,
+ *   headings, code blocks) is not split off: they stay in the quote and the
+ *   rule goes before the quote where only empty blocks precede the caret's
+ *   place, after it where only empty blocks follow (U14, U16). A quote that
+ *   holds only empty blocks gets the rule after it from its last block
+ *   (U5).
+ * - In a list item, a half that would hold nothing but a quote of only
+ *   empty blocks is not split off: the quote stays with the item's text and
+ *   the rule goes at the item's boundary on that side, before the item when
+ *   that half would be the first, after it when it would be the last
+ *   (U17). A quote alone in its item keeps U5's form.
+ * - Where the rule goes before the caret's quote or item (U14, U17), the
+ *   caret stays where it was; otherwise it follows the rule as below.
  * - At the point before a quote's leading rule, U1's paragraph is made in
  *   the quote with the caret in it and the rule goes before the quote; at
  *   the point after a quote's last rule, the paragraph is made there and
@@ -468,7 +483,8 @@ export const $divider = (): boolean => {
   } else {
     return false;
   }
-  // the caret as it stands, for a rule that goes before its quote (U14)
+  // the caret as it stands, for a rule that goes before its quote or item
+  // (U14, U17)
   const caret = { key: point.key, offset: point.offset, type: point.type };
   // U5: an empty block stays, the rule directly after it
   if (node.getChildrenSize() === 0 && $isRootOrShadowRoot(node) === false) {
@@ -478,20 +494,34 @@ export const $divider = (): boolean => {
   // climb while the caret is at a node's edge; where it stands inside
   // one, the split takes it up to the root
   let rootParagraphEnd = false;
-  let beforeQuote = false;
+  let caretStays = false;
   while ($isRootOrShadowRoot(node) === false) {
     const parent: ElementNode = node.getParentOrThrow();
-    // U14: a quote is not split where one half would hold only empty
-    // paragraphs; they stay in the quote and the rule goes outside it on
-    // that side (before it where only empty paragraphs precede, after it
-    // where only empty paragraphs follow)
-    if ($isQuoteNode(node) && offset > 0 && offset < node.getChildrenSize()) {
+    const inside = offset > 0 && offset < node.getChildrenSize();
+    // U14, U16: a quote is not split where one half would hold only empty
+    // blocks; they stay in the quote and the rule goes outside it on that
+    // side (before it where only empty blocks precede, after it where only
+    // empty blocks follow)
+    if ($isQuoteNode(node) && inside) {
       const children = node.getChildren();
-      if (children.slice(0, offset).every($isEmptyParagraph)) {
+      if (children.slice(0, offset).every($isEmptyBlock)) {
         offset = 0;
-        beforeQuote = true;
-      } else if (children.slice(offset).every($isEmptyParagraph)) {
+        caretStays = true;
+      } else if (children.slice(offset).every($isEmptyBlock)) {
         offset = node.getChildrenSize();
+      }
+    }
+    // U17: a list item is not split where one half would hold nothing but
+    // a quote of only empty blocks; the rule goes at the item's boundary on
+    // that side
+    if ($isListItemNode(node) && inside) {
+      const children = node.getChildren();
+      if (children.slice(0, offset).every($isQuoteOfEmptyBlocks)) {
+        offset = 0;
+        caretStays = true;
+      } else if (children.slice(offset).every($isQuoteOfEmptyBlocks)) {
+        offset = node.getChildrenSize();
+        caretStays = false;
       }
     }
     if (offset === 0) {
@@ -517,8 +547,8 @@ export const $divider = (): boolean => {
     right.insertBefore(rule);
   }
   const next = rule.getNextSibling();
-  if (beforeQuote) {
-    // the caret stays where it was, in the quote after the new rule
+  if (caretStays) {
+    // the caret stays where it was, in the quote or item after the new rule
     const stays = $getSelection();
     if ($isRangeSelection(stays)) {
       stays.anchor.set(caret.key, caret.offset, caret.type);
