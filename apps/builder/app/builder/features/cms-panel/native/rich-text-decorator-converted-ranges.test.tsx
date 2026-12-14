@@ -1,7 +1,7 @@
 // R2, Task 18 (U15, D2 of the third independent check): Block type over a
 // range keeps an end that stands in an empty list item, in the block made
-// for that item; and Code over a range ending beside an image keeps the
-// range. The cells and their reading are in
+// for that item; and Code over a range ending beside an image, which
+// leaves the caret in the code block. The cells and their reading are in
 // `rich-text-decorator-cells-converted-ranges.ts`. Every cell goes through
 // `expectEdit`: the write (none for Paragraph on these items, D19), the
 // onChange count, the selection after, undo (the range with its

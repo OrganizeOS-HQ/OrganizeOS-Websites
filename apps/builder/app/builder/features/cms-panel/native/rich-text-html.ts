@@ -447,32 +447,19 @@ const $keepCodePlain = (code: CodeNode) => {
     after = node;
   }
   // a caret left on a removed element, or counting moved nodes, goes to the
-  // block's end; a range keeps its other end where it is
+  // block's end
   const selection = $getSelection();
-  if ($isRangeSelection(selection) === false) {
-    return;
-  }
-  const left = [selection.anchor, selection.focus].map((point) => {
-    const node = point.getNode();
-    return (
-      node.isAttached() === false || (point.type === "element" && node.is(code))
-    );
-  });
-  if (left.every((one) => one === false)) {
-    return;
-  }
-  const stays = left[0]
-    ? left[1]
-      ? undefined
-      : selection.focus
-    : selection.anchor;
-  const held =
-    stays === undefined || selection.isCollapsed()
-      ? undefined
-      : { key: stays.key, offset: stays.offset, type: stays.type };
-  const end = code.selectEnd();
-  if (held !== undefined) {
-    (left[0] ? end.focus : end.anchor).set(held.key, held.offset, held.type);
+  if (
+    $isRangeSelection(selection) &&
+    [selection.anchor, selection.focus].some((point) => {
+      const node = point.getNode();
+      return (
+        node.isAttached() === false ||
+        (point.type === "element" && node.is(code))
+      );
+    })
+  ) {
+    code.selectEnd();
   }
 };
 

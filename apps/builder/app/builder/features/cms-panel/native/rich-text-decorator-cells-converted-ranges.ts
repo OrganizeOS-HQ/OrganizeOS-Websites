@@ -4,9 +4,10 @@
 // a letter typed next replaces the range and joins no text the range does
 // not reach. Both rows of the check's D2 table, forward and backward, by
 // keys and by code, each Block type. Also from the check: Code over a
-// range ending beside an image keeps the range (each end at its matching
-// place: the end beside the image at the end of the code block made for
-// its item, as a caret there goes, O33). `base` is `<base>`'s write and
+// range ending beside an image, where the code block's rule moves the
+// image out and leaves the caret at the end of the code block made for its
+// item (the owner ruling of 2026-12-14 keeps that rule as it was at
+// `450cc90b1`). `base` is `<base>`'s write and
 // selection for the record; `by` is "control" where `<base>` gives the
 // cell's write, selection and letter.
 import { rangeBetween } from "./rich-text-decorator-cells-divider-range";
@@ -682,8 +683,9 @@ export const CONVERTED_RANGE_CELLS: ConvertedRangeCell[] = [
     placed: "text:Pw@1|element:listitem@1",
     write:
       "<pre><code>Pw</code></pre><pre><code></code></pre><p><img /></p><ul><li>Nw</li></ul>",
-    caret: "text:Pw@1|element:code@0",
-    typed: "<pre><code>Pk</code></pre><p><img /></p><ul><li>Nw</li></ul>",
+    caret: "element:code@0",
+    typed:
+      "<pre><code>Pw</code></pre><pre><code>k</code></pre><p><img /></p><ul><li>Nw</li></ul>",
     by: "T9",
     base: "<pre><code>Pw</code></pre><pre><code></code></pre><p><img /></p><ul><li>Nw</li></ul>",
     baseCaret: "text:Pw@1|text:Nw@0",
@@ -696,8 +698,9 @@ export const CONVERTED_RANGE_CELLS: ConvertedRangeCell[] = [
     placed: "text:Pw@1|element:listitem@1",
     write:
       "<pre><code>Pw</code></pre><pre><code></code></pre><p><img /></p><ul><li>Nw</li></ul>",
-    caret: "text:Pw@1|element:code@0",
-    typed: "<pre><code>Pk</code></pre><p><img /></p><ul><li>Nw</li></ul>",
+    caret: "element:code@0",
+    typed:
+      "<pre><code>Pw</code></pre><pre><code>k</code></pre><p><img /></p><ul><li>Nw</li></ul>",
     by: "T9",
     base: "<pre><code>Pw</code></pre><pre><code></code></pre><p><img /></p><ul><li>Nw</li></ul>",
     baseCaret: "text:Pw@1|text:Nw@0",
@@ -710,8 +713,9 @@ export const CONVERTED_RANGE_CELLS: ConvertedRangeCell[] = [
     placed: "element:listitem@1|text:Pw@1",
     write:
       "<pre><code>Pw</code></pre><pre><code></code></pre><p><img /></p><ul><li>Nw</li></ul>",
-    caret: "element:code@0|text:Pw@1",
-    typed: "<pre><code>Pk</code></pre><p><img /></p><ul><li>Nw</li></ul>",
+    caret: "element:code@0",
+    typed:
+      "<pre><code>Pw</code></pre><pre><code>k</code></pre><p><img /></p><ul><li>Nw</li></ul>",
     by: "T9",
     base: "<pre><code>Pw</code></pre><pre><code></code></pre><p><img /></p><ul><li>Nw</li></ul>",
     baseCaret: "text:Nw@0|text:Pw@1",
