@@ -259,3 +259,16 @@ New cells, each run against `<base>`'s product code with R2's tests (a `git arch
 
 - `rich-text-decorator-divider-quote-empty.test.tsx` (decorators), from `rich-text-decorator-cells-quote-empty.ts`: 48 cells. 4 are controls and pass at `<base>` (a stored quote with an empty first paragraph, the caret in it by ArrowLeft from `X1w@0`: in a plain item at the first and the second press, in a lined item and in a nested list, where `<base>`'s split at the item already leaves no empty container); the other 44 fail there.
 - `rich-text-decorator-converted-ranges.test.tsx` (decorators), from `rich-text-decorator-cells-converted-ranges.ts`: 51 cells. 8 are controls and pass at `<base>` (Paragraph, which writes nothing on these items); the other 43 fail there.
+
+## Task 19
+
+The fourth independent check (`report-2ce2357eb.md`) found F1 to F4; F1 is a defect against U15, and the owner ruled U16, U17 and the Code range revert (2026-12-14). `rich-text-html.ts` is byte for byte its content at `450cc90b1` again.
+
+- **The Code range revert** (owner ruling 2026-12-14, the Code range revert). Three cells of `rich-text-decorator-converted-ranges.test.tsx` (decorators), from `rich-text-decorator-cells-converted-ranges.ts`, return to the result the build before Task 18 gave: Code over a range from `Pw@1` to after the image in `<ul><li>Pw</li><li><img /></li><li>Nw</li></ul>`, by "click Pw@1, Shift+ArrowDown", "Pw@1 to after the image by code" and "after the image to Pw@1 by code". The write is unchanged. Selection: `text:Pw@1|element:code@0` and `element:code@0|text:Pw@1` become the caret `element:code@0` (the code block's rule moves the image out and puts the caret at the block's end). Letter: `<pre><code>Pk</code></pre><p><img /></p><ul><li>Nw</li></ul>` becomes `<pre><code>Pw</code></pre><pre><code>k</code></pre><p><img /></p><ul><li>Nw</li></ul>`. The cells file's header and the test file's header no longer say the range is kept.
+- **F1 (U15).** No existing cell changes: the ends kept are new cells only.
+- **U16 (F2), U17 (F3).** No existing cell changes: every existing test in the thirteen CMS projects passes unchanged with both.
+
+New cells, each run against `<base>`'s product code with R2's tests (this branch with the seven R2 product files taken from `<base>`). Both files run in the decorators-b project; their `arrows-b` name prefix places them there.
+
+- `rich-text-decorator-arrows-b-converted-decorated.test.tsx`, from `rich-text-decorator-cells-converted-decorated.ts`: 81 cells. 20 are controls and pass at `<base>` (ranges that stop before the rule or figure on the root rule, figure and quote shapes, and Quote over a backward range whose anchor is in a quote, which writes nothing at both builds); the other 61 fail there.
+- `rich-text-decorator-arrows-b-quote-blocks.test.tsx`, from `rich-text-decorator-cells-quote-blocks.ts`: 64 cells. 13 are controls and pass at `<base>` (F2's fourth row and its presses, F3's first row and its presses, and a quote of only empty paragraphs before the item's text with the caret in it, where `<base>`'s split at the item already writes no empty item); the other 51 fail there.
