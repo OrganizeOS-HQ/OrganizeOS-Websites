@@ -283,3 +283,9 @@ The fifth independent check (`report-24ba80491.md`) found A1 and A2. No existing
 New cells, each run against `<base>`'s product code with R2's tests (this branch with the seven R2 product files taken from `<base>`):
 
 - `rich-text-decorator-converted-decorated.test.tsx` (decorators-c), its "D19 (U11): Paragraph over a range that holds a rule" block: 14 cells. The check's eight inputs with a rule in the range (Ctrl+A, Shift+Ctrl+End, Shift+Ctrl+Home, Shift+ArrowDown and by code over `<blockquote><p>Pw</p><hr><p>Nw</p></blockquote>`, Ctrl+A with two rules, and two ranges that leave the quote over its rule) and its four inputs with no rule in the range all fail at `<base>`, which fires an onChange with the value unchanged for each of them. 2 are controls and pass at `<base>`: Paragraph over a range with a rule and a heading, which writes.
+
+## After the sixth independent check
+
+The sixth independent check (`report-482d4b9c7.md`) found B1. No test's expected value changed.
+
+- **B1 (the under-30 ms set-up).** In `rich-text-decorator-arrows-typing.test.tsx`, `composeAfter("under")` presses Shift again, up to 50 times, until the press comes back within 20 ms of its keydown. The assertion that the gap is under 30 ms is unchanged. Six runs in a row of the decorators-b project pass (281 of 281) at a load average of 4 to 9.

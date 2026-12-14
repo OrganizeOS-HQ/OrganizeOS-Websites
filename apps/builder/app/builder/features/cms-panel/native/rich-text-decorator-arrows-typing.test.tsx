@@ -120,13 +120,21 @@ let gap = 0;
 const composeAfter =
   (when: "under" | "over"): Step =>
   async () => {
+    const sinceKeydown = () =>
+      performance.now() - (lastKeydown ?? Number.NEGATIVE_INFINITY);
     if (when === "over") {
       await quiet();
     } else {
-      // a key that changes nothing, so the restart is under 30 ms
-      await userEvent.keyboard("{Shift}");
+      // a key that changes nothing, so the restart is under 30 ms; pressed
+      // again when the press itself took longer than that to come back
+      for (let press = 0; press < 50; press += 1) {
+        await userEvent.keyboard("{Shift}");
+        if (sinceKeydown() < 20) {
+          break;
+        }
+      }
     }
-    gap = performance.now() - (lastKeydown ?? Number.NEGATIVE_INFINITY);
+    gap = sinceKeydown();
     await ime("a")();
   };
 const expectGap =
