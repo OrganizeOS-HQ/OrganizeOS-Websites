@@ -289,3 +289,4 @@ New cells, each run against `<base>`'s product code with R2's tests (this branch
 The sixth independent check (`report-482d4b9c7.md`) found B1. No test's expected value changed.
 
 - **B1 (the under-30 ms set-up).** In `rich-text-decorator-arrows-typing.test.tsx`, `composeAfter("under")` presses Shift again, up to 50 times, until the press comes back within 20 ms of its keydown. The assertion that the gap is under 30 ms is unchanged. Six runs in a row of the decorators-b project pass (281 of 281) at a load average of 4 to 9.
+- **Three more D19 cells.** The check measured three inputs that no cell pinned; `rich-text-decorator-converted-decorated.test.tsx` now holds them: a figure in the range, a root rule after the quote, and a quote that starts with a rule (Ctrl+A, the anchor at the quote's element point). Each writes nothing and fires no onChange; each fails at `<base>`, which fires one onChange with the value unchanged. The third cell asserts no typed letter.

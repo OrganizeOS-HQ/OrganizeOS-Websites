@@ -23,6 +23,7 @@ import {
   type DecoratedRangeCell,
 } from "./rich-text-decorator-cells-converted-decorated";
 import { rangeBetween } from "./rich-text-decorator-cells-divider-range";
+import { FIG } from "./rich-text-decorator-cells-paste";
 import {
   at,
   blockType,
@@ -72,7 +73,8 @@ type ParagraphRangeCell = {
   /** Null where the command writes nothing. */
   write: string | null;
   caret: string;
-  typed: string;
+  /** Left out where the letter is not this block's subject. */
+  typed?: string;
   by: string;
 };
 
@@ -195,6 +197,35 @@ const PARAGRAPH_RANGE_CELLS: ParagraphRangeCell[] = [
     write: null,
     caret: "text:Pw@1|text:Nw@2",
     typed: "<blockquote><p>Pk</p></blockquote>",
+    by: "D19",
+  },
+  {
+    name: "a quote's paragraph, a figure after it and a paragraph, click Pw@1, Shift+Ctrl+End",
+    stored: `<blockquote><p>Pw</p></blockquote>${FIG}<p>Zw</p>`,
+    place: then(at("Pw", 1), keys(SHIFT_CTRL_END)),
+    placed: "text:Pw@1|text:Zw@2",
+    write: null,
+    caret: "text:Pw@1|text:Zw@2",
+    typed: "<blockquote><p>Pk</p></blockquote>",
+    by: "D19",
+  },
+  {
+    name: "a quote's paragraph, a rule after it and a paragraph, click Pw@1, Shift+Ctrl+End",
+    stored: "<blockquote><p>Pw</p></blockquote><hr><p>Zw</p>",
+    place: then(at("Pw", 1), keys(SHIFT_CTRL_END)),
+    placed: "text:Pw@1|text:Zw@2",
+    write: null,
+    caret: "text:Pw@1|text:Zw@2",
+    typed: "<blockquote><p>Pk</p></blockquote>",
+    by: "D19",
+  },
+  {
+    name: "a quote that starts with a rule, Ctrl+A",
+    stored: "<blockquote><hr><p>Nw</p></blockquote>",
+    place: then(at("Nw", 1), selectAll),
+    placed: "element:quote@0|text:Nw@2",
+    write: null,
+    caret: "element:quote@0|text:Nw@2",
     by: "D19",
   },
   {
