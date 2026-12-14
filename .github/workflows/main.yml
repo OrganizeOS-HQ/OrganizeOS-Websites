@@ -169,6 +169,9 @@ jobs:
           - leg: builder core-browser-builder-cms-rich-text-decorators-b
             project: core-browser-builder-cms-rich-text-decorators-b
             browser: true
+          - leg: builder core-browser-builder-cms-rich-text-decorators-c
+            project: core-browser-builder-cms-rich-text-decorators-c
+            browser: true
           - leg: builder app-browser-builder-shared
             project: app-browser-builder-shared
             browser: true

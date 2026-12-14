@@ -81,9 +81,10 @@ const serverProject = {
 // two projects collect one file. The line rules' tests run as seven more
 // projects for the same reason: the assertion files in three (lines,
 // lines-b for its slowest files, lines-c for the next two) and the grids in
-// five (grids-a to grids-e). R2's decorator tests run as two more projects
-// (decorators, and decorators-b for the arrow files), which the rich-text
-// project excludes by their prefix.
+// five (grids-a to grids-e). R2's decorator tests run as three more
+// projects (decorators, decorators-b for the arrow files, and decorators-c
+// for the Block type over a decorated range and Divider beside a quote's
+// empty blocks files), which the rich-text project excludes by their prefix.
 const cmsPanelTests =
   "app/builder/features/{cms-panel,organizeos-panel}/**/*.{test,spec}.{ts,tsx}";
 const richTextTests =
@@ -96,10 +97,18 @@ const richTextLineTests =
   "app/builder/features/cms-panel/native/rich-text-line-*.{test,spec}.{ts,tsx}";
 const richTextDecoratorTests =
   "app/builder/features/cms-panel/native/rich-text-decorator-*.{test,spec}.{ts,tsx}";
-// The arrow files run as the decorators-b project; the decorators project
-// excludes them, so no file is in two projects.
+// The arrow files run as the decorators-b project and the two files below
+// as the decorators-c project; the decorators project excludes both, so no
+// file is in two projects.
 const richTextDecoratorTestsB =
   "app/builder/features/cms-panel/native/rich-text-decorator-arrows*.{test,spec}.{ts,tsx}";
+const richTextDecoratorTestsC = [
+  "converted-decorated",
+  "divider-quote-blocks",
+].map(
+  (name) =>
+    `app/builder/features/cms-panel/native/rich-text-decorator-${name}.{test,spec}.{ts,tsx}`
+);
 const richTextLineGrids = [
   "app/builder/features/cms-panel/native/rich-text-line-grid-*.{test,spec}.{ts,tsx}",
   "app/builder/features/cms-panel/native/rich-text-line-clicks.{test,spec}.{ts,tsx}",
@@ -233,7 +242,7 @@ const projects = [
     "core",
     "builder-cms-rich-text-decorators",
     [richTextDecoratorTests],
-    [richTextDecoratorTestsB],
+    [richTextDecoratorTestsB, ...richTextDecoratorTestsC],
     [richTextNet],
     pinnedTextRendering
   ),
@@ -241,6 +250,14 @@ const projects = [
     "core",
     "builder-cms-rich-text-decorators-b",
     [richTextDecoratorTestsB],
+    [],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-decorators-c",
+    richTextDecoratorTestsC,
     [],
     [richTextNet],
     pinnedTextRendering

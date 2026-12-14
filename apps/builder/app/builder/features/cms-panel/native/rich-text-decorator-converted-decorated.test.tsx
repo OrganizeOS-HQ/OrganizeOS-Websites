@@ -6,8 +6,8 @@
 // nothing), the onChange count, the selection after, undo (the range with
 // its direction), redo, the letter after, no console error, each step
 // under 2,000 ms and the fixed point. A cell `<base>` already meets is
-// titled a control. The file name's `arrows-b` prefix places it in the
-// decorators-b project (`apps/builder/vitest.config.ts`).
+// titled a control. The file runs in the decorators-c project
+// (`apps/builder/vitest.config.ts`).
 import { describe, expect, test } from "vitest";
 import {
   DECORATED_RANGE_CELLS,
@@ -44,3 +44,4 @@ describe("U15: Block type over a range that holds a rule or a figure", () => {
     });
   }
 });
+
