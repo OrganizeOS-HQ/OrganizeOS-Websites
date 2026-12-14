@@ -536,9 +536,7 @@ const setBlockType = (editor: LexicalEditor, block: BlockType) => {
     // so an end in an empty item is kept in the block made for that item.
     // A rule or a figure in the range stays as it is: no block is made for
     // it, so it is not counted
-    const replaced = selection
-      .getNodes()
-      .filter((node) => $isElementNode(node) && $isReplacedBlock(node));
+    const replaced = selection.getNodes().filter($isReplacedBlock);
     const anchorBlock = $findMatchingParent(
       selection.anchor.getNode(),
       $isReplacedBlock

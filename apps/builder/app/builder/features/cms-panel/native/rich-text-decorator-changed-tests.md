@@ -272,3 +272,14 @@ New cells, each run against `<base>`'s product code with R2's tests (this branch
 
 - `rich-text-decorator-arrows-b-converted-decorated.test.tsx`, from `rich-text-decorator-cells-converted-decorated.ts`: 81 cells. 20 are controls and pass at `<base>` (ranges that stop before the rule or figure on the root rule, figure and quote shapes, and Quote over a backward range whose anchor is in a quote, which writes nothing at both builds); the other 61 fail there.
 - `rich-text-decorator-arrows-b-quote-blocks.test.tsx`, from `rich-text-decorator-cells-quote-blocks.ts`: 64 cells. 13 are controls and pass at `<base>` (F2's fourth row and its presses, F3's first row and its presses, and a quote of only empty paragraphs before the item's text with the caret in it, where `<base>`'s split at the item already writes no empty item); the other 51 fail there.
+
+## Task 20
+
+The fifth independent check (`report-24ba80491.md`) found A1 and A2. No existing test's expected value and no snapshot cell changed: every existing test in the fourteen CMS projects passes unchanged, Task 19's F1 cells included.
+
+- **A1 (the leg).** Task 19's two files are renamed, with no test changed, and run in the decorators-c project and its leg: `rich-text-decorator-arrows-b-converted-decorated.test.tsx` is now `rich-text-decorator-converted-decorated.test.tsx` and `rich-text-decorator-arrows-b-quote-blocks.test.tsx` is now `rich-text-decorator-divider-quote-blocks.test.tsx`. The decorators-b project holds its four arrow files again.
+- **A2 (D19, U11).** `$isReplacedBlock` in `rich-text-line-toolbar.ts` no longer counts a decorator, as `$setBlocksType` in `@lexical/selection` 0.21.0 does not replace one. Paragraph over a quote's paragraphs whose range holds a rule writes nothing, fires no onChange and adds no undo step (`$paragraphChangesNothing`). In `setBlockType` the element filter Task 19 added is gone: the count of replaced blocks is the same without it.
+
+New cells, each run against `<base>`'s product code with R2's tests (this branch with the seven R2 product files taken from `<base>`):
+
+- `rich-text-decorator-converted-decorated.test.tsx` (decorators-c), its "D19 (U11): Paragraph over a range that holds a rule" block: 14 cells. The check's eight inputs with a rule in the range (Ctrl+A, Shift+Ctrl+End, Shift+Ctrl+Home, Shift+ArrowDown and by code over `<blockquote><p>Pw</p><hr><p>Nw</p></blockquote>`, Ctrl+A with two rules, and two ranges that leave the quote over its rule) and its four inputs with no rule in the range all fail at `<base>`, which fires an onChange with the value unchanged for each of them. 2 are controls and pass at `<base>`: Paragraph over a range with a rule and a heading, which writes.

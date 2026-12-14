@@ -131,13 +131,11 @@ export const $refuseParagraphInQuote = (): boolean => {
 
 /**
  * A block Block type replaces (Lexical's `$setBlocksType`, its
- * `INTERNAL_$isBlock`): a block decorator, or a block element whose first
- * child is inline content or nothing.
+ * `INTERNAL_$isBlock`): a block element whose first child is inline
+ * content or nothing. A decorator (a rule, a figure) is not one: the
+ * command leaves it as it is.
  */
 export const $isReplacedBlock = (node: LexicalNode) => {
-  if ($isDecoratorNode(node)) {
-    return node.isInline() === false;
-  }
   if ($isElementNode(node) === false || $isRootOrShadowRoot(node)) {
     return false;
   }
