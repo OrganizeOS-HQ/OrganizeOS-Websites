@@ -133,7 +133,7 @@ and update this note's commit when it changes.
 `client/tests/fixtures/site-components/forms-door/` (every `.json` file), at
 commit `1995258f6767c18d7ced17ebf3af2646ae2b7d46` (the merge into `master` that
 brought them). Each is one forms door call, its request (paths relative to
-`/api/internal/websites2/forms/{organizationId}`), status and answer.
+`/api/internal/websites2/forms/{organizationId}`), status and answer. Two were copied later, from commit `dbf5edec288d9ce89dc491e6624d99712d784247`, for the two-step forms (they last changed in `47d29de9b`): `f5-stage-two-step.json`, a two-step form's F5 list, with `step: 2` on its step-2 fields (the fork never sends `step: 1`, so its test compares with the fixture after deleting every `"step": 1`); and `f3-create-invalid-field-step.json`, F3 refusing a list with `email` on step 2 as `invalid_field`.
 `../builder/features/organizeos-panel/forms-api.ts` parses F0 to F4
 (`forms-api.test.ts` replays each); F5 is the publish route's alone. Compare
 them before a fork PR that touches the forms client or its shapes:

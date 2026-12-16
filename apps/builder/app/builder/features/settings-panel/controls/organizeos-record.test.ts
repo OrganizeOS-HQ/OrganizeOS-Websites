@@ -148,11 +148,19 @@ const siteFormOption = {
   label: "Home: Email & SMS updates",
   description: "Newsletter",
 };
+// and two two-step site forms (two-step forms, Fork 1): a newsletter form,
+// listed after them, and a membership form, which only the Join Form lists
+const twoStepOption = {
+  value: formsBody.data[5].id,
+  label: "Home: Join the list",
+  description: "Newsletter",
+};
 const formOptions = [
   newsletterOption,
   contactOption,
   builtinOption,
   siteFormOption,
+  twoStepOption,
 ];
 const unavailable = (value: string) => ({ value, label: "Unavailable form" });
 
@@ -709,18 +717,25 @@ describe("getOrganizeosRecordOptions for the Join Form", () => {
     label: "Join us",
     description: "Membership",
   };
+  // the two-step membership site form of the fixture (two-step forms, Fork 1)
+  const twoStepMembershipOption = {
+    value: formsBody.data[6].id,
+    label: "Home: Join us",
+    description: "Membership",
+  };
+  const membershipOptions = [membershipOption, twoStepMembershipOption];
 
   test("lists the membership forms only, with no Org defaults", () => {
     expect(isOrganizeosRecordProp(joinForm, "record")).toBe(true);
     expect(getOrganizeosRecordOptions(joinForm, formsBody, undefined)).toEqual({
-      options: [membershipOption],
+      options: membershipOptions,
       selected: undefined,
       hasData: true,
     });
     expect(
       getOrganizeosRecordOptions(joinForm, formsBody, membershipForm.id)
     ).toEqual({
-      options: [membershipOption],
+      options: membershipOptions,
       selected: membershipOption,
       hasData: true,
     });
@@ -733,7 +748,7 @@ describe("getOrganizeosRecordOptions for the Join Form", () => {
       newsletter.id
     );
     expect(selected).toEqual(unavailable(newsletter.id));
-    expect(options).toEqual([unavailable(newsletter.id), membershipOption]);
+    expect(options).toEqual([unavailable(newsletter.id), ...membershipOptions]);
   });
 
   test("words its placeholder Select a form", () => {

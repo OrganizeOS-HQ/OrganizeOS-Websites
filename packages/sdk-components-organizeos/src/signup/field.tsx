@@ -18,6 +18,7 @@ import {
   type FormFieldConfig,
 } from "../form/context";
 import { useMergedRef } from "../form/merge-ref";
+import { FormStepContext } from "../form/steps";
 import { isRequiredField } from "./forms-data";
 
 export type FieldContextValue = {
@@ -242,6 +243,9 @@ export const FieldInput = forwardRef<InputElement, FieldInputProps>(
     forwardedRef
   ) => {
     const field = useContext(FieldContext);
+    // A two-step form's step that is not shown: its controls are disabled,
+    // so a required, empty one never blocks the other step's button.
+    const hiddenStep = useContext(FormStepContext)?.shown === false;
     const elementRef = useRef<InputElement | null>(null);
     const ref = useMergedRef(forwardedRef, elementRef);
     const read = useCallback(() => readInputValue(elementRef.current), []);
@@ -260,6 +264,7 @@ export const FieldInput = forwardRef<InputElement, FieldInputProps>(
       "aria-describedby": field?.messageId ?? props["aria-describedby"],
       "aria-invalid": invalid ? true : undefined,
       "data-invalid": invalid ? "" : undefined,
+      ...(hiddenStep ? { disabled: true } : {}),
     };
     if (type === "textarea") {
       return (

@@ -280,7 +280,7 @@ How an org admin's session is wired end to end, and which side owns each step. T
 
 **The forms door.** The Settings panel's forms calls reach OrganizeOS's forms door (builder forms spec `docs/superpowers/specs/2026-11-11-builder-forms-design.md` 7.1 and 7.3, in the OrganizeOS repo) through `/rest/organizeos-forms/{projectId}/...` (`routes/rest.organizeos-forms.$projectId.$.ts`, the config in `services/organizeos-forms-route.server.ts`). The CMS door's steps are shared, in `services/organizeos-door-route.server.ts`, as a door config: its audience, its platform base path, its fixed endpoints, its JSON body cap and its log tag, so the two doors cannot drift; `services/organizeos-cms-route.server.ts` is the CMS door's config over them, unchanged in behaviour. The forms door differs only in these: the assertion's `aud` is `forms` (pinned by the platform's `forms-actor-assertion.json`, copied to `shared/__fixtures__/`), so neither door's assertion passes the other; the base path is `/api/internal/websites2/forms`; the endpoints are F0 `GET access`, F1 `GET catalog?kind=`, F2 `GET forms?kind=`, F3 `POST forms` and F4 `PUT forms/{formId}/settings`, `kind` one of `contact-signup`, `contact-form` and `membership`; a JSON body is at most 64 KB; logs are `[organizeos-forms] code`; and the whole route answers 404 `not_found`, reading nothing, unless `ORGANIZEOS_SITE_FORMS` is exactly `true`. Every refusal of either door logs one code naming its step (`not_page_fetch`, `disabled`, `no_project`, `anonymous`, `not_user`, `no_session`, `session_mismatch`, `binding_refused`, `binding_error`, `no_permit`, `no_secret`, `owner_read_failed`, `not_org_project`, `bad_path`, `bad_body`, `timeout`, `forward_failed`, `bad_answer`), and a refusal OrganizeOS answered is relayed and logged as `answer_{status}`: codes only, never a value, so a failure a person reports can be found in the logs. F5 (`PUT builds/{buildId}/fields`) is never relayed: only the publish route stages a build's forms.
 
-**Site forms at publish.** The Publish dialog's route stages the build's site forms before it dispatches (builder forms spec 7.4). After `createProductionBuild` it reads the new build's instances, props and pages (`shared/db/organizeos-build-forms.server.ts`) and collects its site-form roots (`shared/organizeos-site-forms.ts`): only a Signup Form root marked with the builder-only `siteForm` prop (§9, "Site forms") counts, so a site whose blocks use CRM forms or the org defaults is never sent, checked or refused, whatever its sessions or bindings. For a marked root (its `siteForm` one of `contact-signup`, `contact-form` or `membership`; any other value marks nothing) on a published page (a draft page's or a page template's body is not collected): its `record`, a string RFC 4122 UUID sent lower-cased, else "Pick a form for {block} on {page}."; its Fields' `field` keys in tree order, not entering a nested form root or RSVP Form, a key on several Fields sent once at its first place and required when any is, a key over 60 characters dropped, an expression `field` or no keyed Field "Pick a field in {block} on {page}."; more than 50 keys or 50 forms "Too many forms on this site to publish.". Two marked roots on one form must send the same list, in order and with the same required, else "{block} on {page} and {block} on {page} share a form. Make their fields match or give one a new form." Names are cut to 60 characters. Then, with a `live` binding carrying `organizeosUserId` and `organizeosSid` (else "Sign in through OrganizeOS to publish forms.") and `WEBSITES2_CMS_SECRET` set, it sends one `PUT /api/internal/websites2/forms/{org}/builds/{buildId}/fields` with `{ forms: [{ formId, fields: [{ key, required }] }] }` under an `aud: "forms"` assertion, 8 seconds, never retried. A 2xx goes on to the dispatch, `not_site_form` outcomes included (a form deleted in the CRM never blocks a publish). A refusal: `mfa_required` "Turn on two-step verification to publish forms.", `forbidden` "You can't publish forms.", `unauthorized` (a dead OrganizeOS session) "Sign in through OrganizeOS to publish forms.", `plan` "Your plan doesn't include forms.", `rate_limited` "Too many publishes. Try again in a minute.", `invalid_field` or `conflict` naming a form "Forms could not be saved: {block} on {page}.", anything else, a timeout, a failed send, a dark door's empty 404 or an unreadable build "Forms could not be saved. Try again.". Every refusal marks the build FAILED, dispatches nothing and answers `{ ok: false, error: "forms", message }` (409 for the build's own lines, 403 for permission and sign-in, 429, else 502), and the dialog shows the message; the log carries `forms_refused <code>` only. Upstream's `domain.publish`, from an older tab, dispatches without targets and so skips this step: the publisher refuses such a dispatch when the build holds a marked root, or cannot be read to tell, with "Reload the builder to publish." and marks it FAILED (`services/organizeos-publisher.server.ts`).
+**Site forms at publish.** The Publish dialog's route stages the build's site forms before it dispatches (builder forms spec 7.4). After `createProductionBuild` it reads the new build's instances, props and pages (`shared/db/organizeos-build-forms.server.ts`) and collects its site-form roots (`shared/organizeos-site-forms.ts`): only a Signup Form root marked with the builder-only `siteForm` prop (§9, "Site forms") counts, so a site whose blocks use CRM forms or the org defaults is never sent, checked or refused, whatever its sessions or bindings. For a marked root (its `siteForm` one of `contact-signup`, `contact-form` or `membership`; any other value marks nothing) on a published page (a draft page's or a page template's body is not collected): its `record`, a string RFC 4122 UUID sent lower-cased, else "Pick a form for {block} on {page}."; its Fields' `field` keys in tree order, not entering a nested form root or RSVP Form, a key on several Fields sent once at its first place and required when any is, a key over 60 characters dropped, a Field under a Form Step whose `step` is the number 2 (the nearest one on the walk) sent with `step: 2` and every other Field with no `step` (a key on both steps is step 1), an expression `field` or no keyed Field "Pick a field in {block} on {page}."; more than 50 keys or 50 forms "Too many forms on this site to publish.". Two marked roots on one form must send the same list, in order and with the same required and steps, else "{block} on {page} and {block} on {page} share a form. Make their fields match or give one a new form." Names are cut to 60 characters. Then, with a `live` binding carrying `organizeosUserId` and `organizeosSid` (else "Sign in through OrganizeOS to publish forms.") and `WEBSITES2_CMS_SECRET` set, it sends one `PUT /api/internal/websites2/forms/{org}/builds/{buildId}/fields` with `{ forms: [{ formId, fields: [{ key, required, step? }] }] }` under an `aud: "forms"` assertion, 8 seconds, never retried. A 2xx goes on to the dispatch, `not_site_form` outcomes included (a form deleted in the CRM never blocks a publish). A refusal: `mfa_required` "Turn on two-step verification to publish forms.", `forbidden` "You can't publish forms.", `unauthorized` (a dead OrganizeOS session) "Sign in through OrganizeOS to publish forms.", `plan` "Your plan doesn't include forms.", `rate_limited` "Too many publishes. Try again in a minute.", `invalid_field` or `conflict` naming a form "Forms could not be saved: {block} on {page}.", anything else, a timeout, a failed send, a dark door's empty 404 or an unreadable build "Forms could not be saved. Try again.". Every refusal marks the build FAILED, dispatches nothing and answers `{ ok: false, error: "forms", message }` (409 for the build's own lines, 403 for permission and sign-in, 429, else 502), and the dialog shows the message; the log carries `forms_refused <code>` only. Upstream's `domain.publish`, from an older tab, dispatches without targets and so skips this step: the publisher refuses such a dispatch when the build holds a marked root, or cannot be read to tell, with "Reload the builder to publish." and marks it FAILED (`services/organizeos-publisher.server.ts`).
 
 **The CMS door.** The native CMS screen (§9, "The CMS overlay") reads and writes the org's collections only through `/rest/organizeos-cms/{projectId}/...` (`routes/rest.organizeos-cms.$projectId.$.ts`, the logic in `services/organizeos-cms-route.server.ts`, the assertion and the forward in `shared/organizeos-cms.server.ts`). Its client, `features/cms-panel/native/cms-api.ts`, calls the route through the builder's own `fetch` with the page's CSRF token and a 20 second client timeout (35 seconds for an image upload). Every call answers the door's success body or `{ error: code, field? }` and never throws; E6's (create an item) adds `created`, true on a 201 and false on a 200, a replay of an earlier create; a success body is checked against its endpoint's schema, and a client timeout, a throw or an answer it cannot read is `unavailable`. A search term is trimmed and cut to 200 UTF-16 units, never splitting a surrogate pair. The schemas are pinned against the platform's own answers, copied to `shared/__fixtures__/cms-door/`. The route answers, in order: `GET`, `POST` and `PUT` only (else 405 `invalid`); a fetch with the page's CSRF token; a user signed in as a user (anonymous or no session 401 `unauthorized`; a share link's token, a service call or another user's session 403 `forbidden`) whose builder session has a `live` OrganizeOS binding with `organizeosUserId` and `organizeosSid` (`pass`, `missing` or `dead` 401, a failed check 503 `unavailable`; under `enforce` the session read already ends such a session, so it is 401 too); the project's `view` permit for a `GET`, `edit` for a `POST` or `PUT` (else 403); `WEBSITES2_CMS_SECRET` set (else 503, nothing minted); the org the project owner's, lower-cased (a failed read 503, none 403), never the request's; the path one of the fixed endpoints (`patterns`) with lower-case ids and a strict query, the request's own path ending in that rebuilt path (else, an encoded slash, backslash or dot included, 404 `not_found`, never forwarded); a write's body JSON of at most 2 MB, an upload's one `file` part at most 4 MB in a body of at most 4 MB plus 64 KB (else 400 `invalid`, the read stopped at the cap). It mints `X-OOS-Actor: v1.{payload}.{mac}`: `payload` base64url, unpadded, of the JSON `{ aud: "cms", org, sub, sid, m, p, h, jti, iat, exp, ip }` in that key order (`m` the method; `p` base64url SHA-256 of the canonical target: the path, then `?` and the query's pairs sorted by key with `URLSearchParams` when it has one; `h` base64url SHA-256 of the body bytes; `jti` a random UUID; `exp = iat + 60`; `ip` the address in `x-real-ip`, else the first `x-forwarded-for` entry, when it is an address literal of at most 45 characters, else `null`); `mac` base64url HMAC-SHA256 over the ASCII payload segment keyed by `WEBSITES2_CMS_SECRET`; the byte format is pinned by the platform's fixture, copied to `shared/__fixtures__/cms-actor-assertion.json`. It sends the rebuilt path and query, never the request's, to `{ORGANIZEOS_APP_URL}/api/internal/websites2/cms/{organizationId}/...` with the body bytes untouched, no cookie, `redirect: "error"`, a 15 second timeout (30 for an upload) and no retry, and relays a JSON answer of at most 5 MB as its exact status and bytes, `private, no-store`; a timeout, a redirect, a network error or any other answer is 502 `unavailable`. A failure logs one code. OrganizeOS verifies the assertion, checks the session, the membership and permission and the plan again, the two-step sign-in rule on access and on writes, and records each write's `jti` once.
 
@@ -699,6 +699,36 @@ can be merged with minimal conflict.
   `JoinForm` in `recordPickers` in `organizeos-record.tsx`; and
   `formRootComponents` and the root's fallback name in
   `shared/organizeos-site-forms.ts`.
+- **Two-step site forms (§5, §9, "Form Step").** In the package: the Form
+  Step `src/form/form-step.tsx` and `form-step.ws.ts`; the steps hook and the
+  shared body reader `src/form/steps.ts`; the template
+  `src/form/form-step.template.tsx` (`formStepTemplate`, the template-only
+  `./form-step-template` subpath in `package.json`); the Signup Form's body,
+  moved to `src/signup/body.ts`; one line each in `components.ts` and
+  `metas.ts`; in `form/context.ts`, the `step` part kind, a part's `step` and
+  `nested`, a root's `step` and a field's `step`; in `form/submit.ts`, a
+  `continue` answer's `continuation`; in `signup/field.tsx`, the disabled
+  input of a hidden step; in `signup/submit-button.tsx`, the hidden step's
+  button; in `signup/forms-data.ts`, a field's `step`; the `step` prop, the
+  Form Step descendant, the hook and the canvas lines in both roots and their
+  metas; the phases in `join/body.ts`. Tests: `form/form-step.test.tsx`,
+  `form/form-step.template.test.ts`, `form/one-step.characterization.test.tsx`,
+  `signup/body.test.ts`, and cases in the roots', the bodies', `submit.ts`'s,
+  `metas.ts`'s and `org-script.ts`'s tests. The fixtures
+  `src/__fixtures__/forms.json`, `signups/` and `member-signups/`
+  `request-start.json`, `request-finish.json` and `response-continue.json`.
+  In the builder: the step walk in `shared/organizeos-site-forms.ts`; `step`
+  in `features/organizeos-panel/forms-api.ts`'s F3 body; the forms door
+  fixtures `shared/__fixtures__/forms-door/f5-stage-two-step.json` and
+  `f3-create-invalid-field-step.json`; the writes
+  `features/organizeos-panel/form-steps.ts`, with `form-steps.test.tsx`; in
+  `features/organizeos-panel/signup-fields.ts`, the step tree, the step's
+  insert targets, the unwrap, the warning lines and the Form change's
+  unwrap; in `features/organizeos-panel/site-forms.ts`, a row's and F3's
+  `step` and the lists' comparison; the rows
+  `settings-panel/controls/organizeos-steps.tsx`, with its test, their kind in
+  `organizeos-controls.tsx`, and the divider in `organizeos-site-fields.tsx`;
+  a two-step card in `features/publish/organizeos-publish-paused-script.blocks.test.tsx`.
 - **Asset storage and serving (§4).** `shared/asset-response.server.ts`, with
   `shared/asset-response.server.test.ts` and `shared/cgi-routes.server.test.ts`;
   the three `routes/cgi.*` loaders; the content route's marked block in
@@ -1898,7 +1928,8 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
     shows Check email, so a frozen build survives new answers. The block
     reports Unavailable itself, before posting, for the cases above. A block that is refused with
     `invalid_request` asks once more without a share code, as the other forms
-    do.
+    do. A two-step Join Form posts a start and a finish instead (Form Step,
+    below).
   - **Several per page.** Each Join Form keeps its own state and its own
     parts, and registers its Terms line with its own root, so two on a page
     do not read each other. Roots on one site form are checked together at
@@ -1939,6 +1970,52 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
       loaded (Full name on Member signup), then "Missing: Password" and
       "Missing: Terms". This rule also applies to a marked Contact us root,
       whose Message is now named: the shipped panel named only Email.
+- **Form Step** (`src/form/form-step.tsx`) makes a Signup Form or a Join Form
+  on a site form two-step, in place. Its prop `step`: the number 2 is step
+  2, anything else step 1; no Settings row draws it. It renders a `<div>`
+  whose preset style is `display: contents`, so the Fields and the button in
+  it lay out in its parent as if it were absent; its navigator label is
+  "Step 1" or "Step 2" (`formStepTemplate`). A root is two-step while it
+  holds a step-2 Form Step; a root without one renders, posts and stages as
+  it always has.
+  - **The step not shown stays mounted**, so its values and parts survive:
+    it is `hidden`, `inert` and `display: none` (inline, which beats the
+    preset), out of the accessibility tree and the tab order. Its controls
+    are `disabled`, so a required, empty step-2 input never blocks step 1;
+    its Submit Button renders nothing off the canvas (after registering), so
+    the form's default button, the one Enter clicks, is the shown step's. A
+    Field outside both steps stays enabled. Parts register with their step
+    (`useRegisterPart` reads the enclosing Form Step).
+  - **The flow** is one hook, `useFormSteps` (`src/form/steps.ts`), that both
+    roots call. Step 1's button checks what a one-step submit checks and
+    posts the start (the contract below); any success shows step 2 and moves
+    focus to its first enabled control, holding the `continue` answer's
+    continuation in memory only (never in state, `onStateChange`, the DOM,
+    storage, the URL or a log). A start's answer never reaches the success
+    states or After submit. Step 2's button posts the finish with every
+    value, or today's one-step body when no continuation is held; its answer
+    maps to the states as a one-step answer does. A refused field shows the
+    step that holds its input, marked and focused; returning to step 1 drops
+    the continuation, so the next click starts again. Errors with no field
+    stay on the step; the Error box sits outside the steps. A published page
+    always begins on step 1 (the root's `step` prop is followed on the canvas
+    and in the preview only); in the preview step 1's button shows step 2
+    without posting, and the canvas never posts. Unmounting drops the
+    continuation, and a reload starts over.
+  - **The Join Form** posts the start only with its Terms line rendered on
+    step 1 and a flag set by that start lets the finish post with the line
+    hidden; the Password is never in the start and is disabled while step 2
+    is hidden.
+  - **Unavailable and the canvas lines.** A two-step root whose form is not
+    a site form of the contact-signup or membership kind (a CRM form, the org
+    defaults, Contact us) shows Unavailable on a published page. The canvas
+    adds "Two steps need a form made for this site.", "Email must be on step
+    1.", "Each step needs its own Submit Button.", "A Form Step sits inside
+    another Form Step.", "A Field sits outside both steps." and, on a Join
+    Form, "The Terms line must be on step 1." and "The Password Field must be
+    on step 2.".
+  - **Known limit:** there is no Back control; a visitor corrects a step-1
+    value after a refusal returns them there, or by reloading.
 - The **Member signup template** (`src/join-form.template.tsx`, the template
   `JoinForm`, `joinFormCardTemplate`; label "Join Form", description "Member
   signups, in a card") is look A's card (see Look A above). Its root's
@@ -2034,6 +2111,25 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
     transaction (`changeSignupForm`), so one undo restores both. The new
     form's fields are read from the root's computed `data`, which lists every
     form. Fields the new form lacks are left, and get the warning line.
+  - **Steps and Show** (two-step forms, `organizeos-steps.tsx`), drawn on the
+    root's `step` row, so they read after Form. Steps (One, Two) is offered
+    with the site forms switch on, on a marked root of the contact-signup or
+    membership kind, never in content mode; a two-step root that may not be
+    two-step gets One alone. Each choice is one transaction and one undo
+    (`setFormSteps`, `features/organizeos-panel/form-steps.ts`). Two wraps,
+    in the closest container holding the Fields and the Submit Button, the
+    children from the first that holds a Field through the one that holds
+    the button, and the Terms line, in Form Step 1; the Error box stays out,
+    after the steps. Form Step 2 follows with a copy of the button, keeping
+    the form's text, while step 1's reads "Next"; a Join Form's Password
+    Field moves to step 2, before its button. `step` is bound to a new
+    variable, `formStep` (1), scoped to the root. One unwraps both steps in
+    order, keeps step 2's button and drops step 1's (both stay when step 2
+    has none), and deletes `step` and `formStep`. Show (Step 1, Step 2),
+    drawn while the root is two-step, whatever the switch, sets `formStep`
+    on the canvas only, as State sets `formState`, and is read-only while
+    `step` is not that variable alone. A Form change to a CRM form or the
+    org defaults unwraps the steps in the same transaction.
   - **State** is six icon buttons, each named in its tooltip (Initial,
     Submitting, Success, Check email, Error, Unavailable), and drives the
     canvas only. A `state` bound to one variable (the template's `formState`)
@@ -2120,7 +2216,18 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
       `aria-pressed`) and Remove; a locked row (what the catalog locks, and
       what the kind always locks, held before F1 answers or when it fails:
       Email, Message on Contact us, Full name on Member signup) shows a lock,
-      no Remove, and its toggle pressed and disabled. Drag moves the key's first Field to the target's place;
+      no Remove, and its toggle pressed and disabled. On a two-step root the
+      rows go by step: step 1's, a Join Form's Terms (locked), a "Step 2"
+      divider that cannot be dragged, step 2's, a Join Form's Password
+      (locked); a row dropped past the divider moves its first Field to that
+      step (`moveSiteFieldToStep`: before the next row's Field, else after
+      the step's last Field, else before its button), except Email, and an
+      SMS opt-in never on an earlier step than Phone. Add puts a Field at the
+      end of step 2, Email back on step 1, Password back in step 2. The
+      warning line adds, after "No Submit Button", the first of "Steps need a
+      site form", "Email on step 2", "Terms on step 2", "Password on step 1",
+      "Step without a button", "SMS opt-in before Phone" and "Step 2 is
+      empty". Drag moves the key's first Field to the target's place;
       required writes every Field of the key; Remove deletes them; each is
       one transaction and one undo. Add (+) lists the catalog's fields (F1)
       the root has none of, standard first, then Custom, a consent field only
@@ -4337,6 +4444,20 @@ and Contact (`/contact`, with no form).
   does not know to Check email and an error it does not know to Error, so a
   frozen build survives new answers. The fixtures are
   `src/__fixtures__/member-signups/`.
+- **Two-step site forms** post twice to the signups or member-signups
+  endpoint. The start is
+  `{ step: "start", form_id, fields, page_path, website, referral_code? }`,
+  `fields` holding only the step-1 inputs' values; member signups also send
+  `email` and `accept_terms: true`, and never `password`. Its answer is
+  `{ outcome: "continue", continuation }`, the continuation 43 base64url
+  characters, read only in that shape. The finish is today's body, every
+  value of both steps, plus `step: "finish"` and `continuation`; it answers
+  as a one-step submission does. A start answered with another outcome, or
+  `invalid_request` after the retry without a share code, shows step 2 with
+  no continuation, and step 2's button posts today's one-step body. The
+  fixtures are `request-start.json`, `request-finish.json` and
+  `response-continue.json` in `src/__fixtures__/signups/` and
+  `member-signups/`, and the two-step forms of `forms.json`.
 - In these bodies, `referral_code` is the visit's share code, sent only when
   well-formed; the platform ignores a malformed one and answers the same with
   or without it, and a block that is refused with `invalid_request` asks once

@@ -1,7 +1,9 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import forms from "../__fixtures__/forms.json";
 import requestForm from "../__fixtures__/member-signups/request-form.json";
 import requestShareCode from "../__fixtures__/member-signups/request-share-code.json";
+import requestStart from "../__fixtures__/member-signups/request-start.json";
+import requestFinish from "../__fixtures__/member-signups/request-finish.json";
 import type { FormFieldConfig, FormPart } from "../form/context";
 import { buildJoinBody } from "./body";
 import { resolveJoinForm } from "./forms-data";
@@ -154,4 +156,79 @@ test("fields follow formFields' order and leave out a field with no input, or on
   expect(body.website).toBe("bot");
   expect(body.accept_terms).toBe(true);
   expect("referral_code" in body).toBe(false);
+});
+
+// Two-step site forms.
+describe("two steps", () => {
+  const twoStepForm = forms.data[6];
+  const stepped = (name: string, value: string, step: 1 | 2): FormPart => ({
+    kind: "input",
+    name,
+    read: () => value,
+    step,
+  });
+  const twoStepParts = [
+    stepped("name", "Ada Lovelace", 1),
+    stepped("email", "ada@example.org", 1),
+    stepped("phone", "5551234567", 2),
+    stepped("cf_9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b", "Local 42", 2),
+    stepped("password", "A-good-passw0rd", 2),
+  ];
+  const twoStepFields = () => {
+    const { formFields } = resolveJoinForm(twoStepForm.id, forms);
+    if (formFields === undefined) {
+      throw new Error("the two-step membership form did not resolve");
+    }
+    return formFields;
+  };
+
+  test("the two-step membership form is the seventh in forms.json", () => {
+    expect(twoStepForm.id).toBe(requestStart.form_id);
+    expect(twoStepForm.kind).toBe("membership");
+  });
+
+  test("the start equals request-start.json, with no password even when one is typed", () => {
+    for (const passwordStep of [1, 2] as const) {
+      const body = buildJoinBody({
+        formId: twoStepForm.id,
+        formFields: twoStepFields(),
+        parts: [
+          ...twoStepParts.slice(0, 4),
+          stepped("password", "A-good-passw0rd", passwordStep),
+        ],
+        pagePath: "/get-involved/join",
+        honeypot: "",
+        shareCode: "Code234567",
+        phase: { kind: "start" },
+      });
+      expect(JSON.stringify(body)).toBe(JSON.stringify(requestStart));
+      expect(JSON.stringify(body)).not.toContain("A-good-passw0rd");
+    }
+  });
+
+  test("the finish equals request-finish.json", () => {
+    const body = buildJoinBody({
+      formId: twoStepForm.id,
+      formFields: twoStepFields(),
+      parts: twoStepParts,
+      pagePath: "/get-involved/join",
+      honeypot: "",
+      shareCode: "Code234567",
+      phase: { kind: "finish", continuation: requestFinish.continuation },
+    });
+    expect(JSON.stringify(body)).toBe(JSON.stringify(requestFinish));
+  });
+
+  test("phase one is today's body", () => {
+    const body = buildJoinBody({
+      formId: membershipForm.id,
+      formFields: formFields(),
+      parts: filled,
+      pagePath: "/get-involved/join",
+      honeypot: "",
+      shareCode: "Code234567",
+      phase: { kind: "one" },
+    });
+    expect(JSON.stringify(body)).toBe(JSON.stringify(requestShareCode));
+  });
 });

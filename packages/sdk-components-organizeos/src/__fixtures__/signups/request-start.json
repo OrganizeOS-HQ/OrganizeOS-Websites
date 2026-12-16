@@ -1,0 +1,10 @@
+{
+  "step": "start",
+  "form_id": "8d4f2b6a-9e1c-4b7d-a3f5-6c2e8b1d9a07",
+  "fields": {
+    "email": "ada@example.org",
+    "first_name": "Ada"
+  },
+  "page_path": "/",
+  "website": ""
+}

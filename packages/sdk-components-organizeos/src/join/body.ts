@@ -1,4 +1,5 @@
 import type { FormFieldConfig, FormPart } from "../form/context";
+import { readInputValues, type BodyPhase } from "../form/steps";
 import { reservedFieldNames } from "./states";
 
 /**
@@ -6,6 +7,11 @@ import { reservedFieldNames } from "./states";
  * password have keys of their own; `fields` holds the form's own fields, in
  * its order, and never a reserved name. `shareCode` is sent as
  * `referral_code` only when the page has one.
+ *
+ * `phase` is which post it is (default `one`, today's body). A start adds
+ * `step: "start"`, sends the email and only the step-1 inputs' values, and
+ * never a password; a finish adds `step: "finish"` and the continuation to
+ * today's body.
  */
 export const buildJoinBody = ({
   formId,
@@ -14,6 +20,7 @@ export const buildJoinBody = ({
   pagePath,
   honeypot,
   shareCode,
+  phase = { kind: "one" },
 }: {
   formId: string;
   formFields: readonly FormFieldConfig[];
@@ -21,31 +28,20 @@ export const buildJoinBody = ({
   pagePath: string;
   honeypot: string;
   shareCode: string | undefined;
+  phase?: BodyPhase;
 }): {
+  step?: "start" | "finish";
   form_id: string;
+  continuation?: string;
   email: string;
-  password: string;
+  password?: string;
   fields: Record<string, string>;
   page_path: string;
   accept_terms: true;
   website: string;
   referral_code?: string;
 } => {
-  const values = new Map<string, string>();
-  for (const part of parts) {
-    if (
-      part.kind !== "input" ||
-      part.name === undefined ||
-      part.read === undefined
-    ) {
-      continue;
-    }
-    // two inputs for one field: keep the one the visitor filled in
-    if (values.get(part.name)) {
-      continue;
-    }
-    values.set(part.name, part.read());
-  }
+  const values = readInputValues(parts, phase);
   const entries: Array<[string, string]> = [];
   for (const field of formFields) {
     if (reservedFieldNames.has(field.name)) {
@@ -57,9 +53,14 @@ export const buildJoinBody = ({
     }
   }
   return {
+    ...(phase.kind === "one" ? {} : { step: phase.kind }),
     form_id: formId,
+    ...(phase.kind === "finish" ? { continuation: phase.continuation } : {}),
     email: values.get("email") ?? "",
-    password: values.get("password") ?? "",
+    // the start never carries a password
+    ...(phase.kind === "start"
+      ? {}
+      : { password: values.get("password") ?? "" }),
     fields: Object.fromEntries(entries),
     page_path: pagePath,
     accept_terms: true,

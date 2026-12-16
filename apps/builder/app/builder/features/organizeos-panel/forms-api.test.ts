@@ -5,6 +5,7 @@ import catalogFixture from "~/shared/__fixtures__/forms-door/f1-catalog.json";
 import formsFixture from "~/shared/__fixtures__/forms-door/f2-forms.json";
 import createFixture from "~/shared/__fixtures__/forms-door/f3-create.json";
 import invalidFieldFixture from "~/shared/__fixtures__/forms-door/f3-create-invalid-field.json";
+import invalidFieldStepFixture from "~/shared/__fixtures__/forms-door/f3-create-invalid-field-step.json";
 import settingsFixture from "~/shared/__fixtures__/forms-door/f4-settings.json";
 import {
   FORMS_REQUEST_TIMEOUT_MS,
@@ -137,6 +138,18 @@ describe("the forms door client", () => {
       ok: false,
       error: "invalid_field",
     });
+  });
+
+  test("F3 sends a step-2 key's step, and its invalid_field for email on step 2 is a code", async () => {
+    replay(invalidFieldStepFixture);
+    const body: Parameters<typeof createSiteForm>[1] = invalidFieldStepFixture
+      .request.body as Parameters<typeof createSiteForm>[1];
+    expect(body.fields[1]).toEqual({ key: "email", required: true, step: 2 });
+    expect(await createSiteForm(projectId, body)).toEqual({
+      ok: false,
+      error: "invalid_field",
+    });
+    expect(sent()).toMatchObject({ method: "POST", body });
   });
 
   test("F4 saves the settings with the exact body", async () => {
