@@ -82,6 +82,11 @@
       "types": "./lib/types/join/join-parts.template.d.ts",
       "import": "./lib/join/join-parts.template.js"
     },
+    "./form-step-template": {
+      "webstudio": "./src/form/form-step.template.tsx",
+      "types": "./lib/types/form/form-step.template.d.ts",
+      "import": "./lib/form/form-step.template.js"
+    },
     "./org-script": {
       "webstudio": "./src/org-script.ts",
       "types": "./lib/types/org-script.d.ts",
