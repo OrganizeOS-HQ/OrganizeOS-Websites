@@ -6,8 +6,16 @@ import {
   recordedAttributeTypes,
 } from "./__fixtures__/organizeos-agent-attribute-types";
 import {
+  AGENT_ATTACH_MAX_ELEMENTS,
+  AGENT_ATTACHABLE_CLASS_NAME,
   AGENT_ATTRIBUTE_TYPES,
   AGENT_INSERTABLE_TAGS,
+  AGENT_REFUSAL_REASONS,
+  AGENT_REPORTED_CLASS_NAME,
+  AGENT_REPORTED_CLASS_NAMES_MAX,
+  IMAGE_FIX_BLOCKERS,
+  IMAGE_HEIGHT_PROPERTIES,
+  IMAGE_WIDTH_PROPERTIES,
   AGENT_RESERVED_PATH_SEGMENTS,
   AGENT_STYLE_STATES,
   attributeAllowed,
@@ -731,5 +739,46 @@ describe("the adversarial review", () => {
         attributeValueAllowed("a", "rel", prop("rel", "string", value))
       ).toBe(false);
     }
+  });
+});
+
+describe("token reuse and the image fix (plan 2026-12-09, A1-1)", () => {
+  test("the reasons are 33 distinct names, the two new ones after too_many_tokens", () => {
+    expect(AGENT_REFUSAL_REASONS).toHaveLength(33);
+    expect(new Set(AGENT_REFUSAL_REASONS).size).toBe(33);
+    const at = AGENT_REFUSAL_REASONS.indexOf("too_many_tokens");
+    expect(AGENT_REFUSAL_REASONS.slice(at + 1, at + 3)).toEqual([
+      "token_not_allowed",
+      "token_not_detachable",
+    ]);
+  });
+
+  test("the class name patterns accept ordinary names and refuse a dot, a space, 65 characters and nothing", () => {
+    for (const pattern of [
+      AGENT_ATTACHABLE_CLASS_NAME,
+      AGENT_REPORTED_CLASS_NAME,
+    ]) {
+      for (const name of ["hero-title", "card__title", "_x"]) {
+        expect(pattern.test(name), name).toBe(true);
+      }
+      for (const name of ["card.active", "a b", "a".repeat(65), ""]) {
+        expect(pattern.test(name), name).toBe(false);
+      }
+    }
+    expect(AGENT_REPORTED_CLASS_NAME.test("9col")).toBe(true);
+    expect(AGENT_ATTACHABLE_CLASS_NAME.test("9col")).toBe(false);
+    expect(AGENT_REPORTED_CLASS_NAMES_MAX).toBe(20);
+  });
+
+  test("the limits and the image property sets", () => {
+    expect(AGENT_ATTACH_MAX_ELEMENTS).toBe(50);
+    expect([...IMAGE_WIDTH_PROPERTIES]).toEqual(["width", "inlineSize"]);
+    expect([...IMAGE_FIX_BLOCKERS]).toEqual([
+      "width",
+      "inlineSize",
+      "objectFit",
+      "aspectRatio",
+    ]);
+    expect([...IMAGE_HEIGHT_PROPERTIES]).toEqual(["height", "blockSize"]);
   });
 });

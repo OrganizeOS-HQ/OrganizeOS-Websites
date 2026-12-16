@@ -2396,7 +2396,13 @@ describe("every failure's reason and detail (review finding 2)", () => {
     // never answered (B12) and data_not_allowed cannot come from HTML
     expect(
       AGENT_REFUSAL_REASONS.filter((reason) => seen.has(reason) === false)
-    ).toEqual(["data_not_allowed", "value_not_saved", "restore_refused"]);
+    ).toEqual([
+      "token_not_allowed",
+      "token_not_detachable",
+      "data_not_allowed",
+      "value_not_saved",
+      "restore_refused",
+    ]);
   });
 
   test("hostile names are never echoed", async () => {

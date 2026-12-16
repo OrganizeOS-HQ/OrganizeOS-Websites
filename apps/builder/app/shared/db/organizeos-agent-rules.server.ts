@@ -23,10 +23,43 @@ export const AGENT_MAX_INSTANCES = 400;
 export const AGENT_MAX_DEPTH = 30;
 export const AGENT_MAX_NEW_TOKENS = 30; // decision 13.9-6
 export const AGENT_TEXT_PREVIEW_LENGTH = 80;
+/** website_attach_token: elements per call (token reuse plan, Settled 4). */
+export const AGENT_ATTACH_MAX_ELEMENTS = 50;
+/**
+ * A class name an insert may resolve to one of the site's tokens (token
+ * reuse plan, Settled 2): no dot, so a compound name is only ever a new rule.
+ */
+export const AGENT_ATTACHABLE_CLASS_NAME = /^[A-Za-z_-][A-Za-z0-9_-]{0,63}$/;
+/** A dropped class name the insert's result may echo (spec 2026-12-09, 5). */
+export const AGENT_REPORTED_CLASS_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+export const AGENT_REPORTED_CLASS_NAMES_MAX = 20;
+/** An image's width, in a source it wears: the image fix adds none. */
+export const IMAGE_WIDTH_PROPERTIES: ReadonlySet<string> = new Set([
+  "width",
+  "inlineSize",
+]);
+/**
+ * Any of these in a source an image wears, or in the write, blocks the image
+ * fix: its width, and the crop a person chose (plan amendment P2).
+ */
+export const IMAGE_FIX_BLOCKERS: ReadonlySet<string> = new Set([
+  ...IMAGE_WIDTH_PROPERTIES,
+  "objectFit",
+  "aspectRatio",
+]);
+/** A height that triggers the image fix (plan amendment P3: no min or max). */
+export const IMAGE_HEIGHT_PROPERTIES: ReadonlySet<string> = new Set([
+  "height",
+  "blockSize",
+]);
 /**
  * The refusal reasons of the endpoint contract (plan, "Error codes"), with
  * the two its amendments add: element_holds_code (B10) and
- * parent_holds_text (B12).
+ * parent_holds_text (B12), and the two of the token reuse plan
+ * (OrganizeOS docs/superpowers/plans/2026-12-09-website-mcp-token-reuse-and-image-fix.md):
+ * token_not_allowed (a token an agent may not put on an element, detail its
+ * id) and token_not_detachable (an element an agent may not take a token off,
+ * detail its id; "Detach, narrowed" and its review D1 to D5).
  */
 export const AGENT_REFUSAL_REASONS = [
   "html_too_large",
@@ -43,6 +76,8 @@ export const AGENT_REFUSAL_REASONS = [
   "root_style_not_allowed",
   "token_exists",
   "too_many_tokens",
+  "token_not_allowed",
+  "token_not_detachable",
   "breakpoint_not_found",
   "too_many_elements",
   "too_deep",
