@@ -467,6 +467,13 @@ export const mappedOperationTools: Record<
     textTargetId?: string;
     styleTargetId?: string;
     duplicateSourceId?: string;
+    /** website_attach_token's option, matching the operation's input. */
+    attach?: {
+      tokenId: string;
+      targetIds: ReadonlySet<string>;
+      detach: boolean;
+      detachable?: ReadonlyMap<string, "any" | ReadonlySet<string>>;
+    };
   }
 > = {
   "pages.create": { tool: "website_create_page" },
@@ -492,4 +499,23 @@ export const mappedOperationTools: Record<
     duplicateSourceId: "heading",
   },
   "instances.delete": { tool: "website_delete_element" },
+  // token reuse plan, A1-7: the detach runs on an element the test treats
+  // as qualifying (D3), as the write path would pass it
+  "designTokens.attach": {
+    tool: "website_attach_token",
+    attach: {
+      tokenId: "brandToken",
+      targetIds: new Set(["heading"]),
+      detach: false,
+    },
+  },
+  "designTokens.detach": {
+    tool: "website_attach_token",
+    attach: {
+      tokenId: "brandToken",
+      targetIds: new Set(["section"]),
+      detach: true,
+      detachable: new Map([["section", "any"]]),
+    },
+  },
 };
