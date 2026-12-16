@@ -29,6 +29,11 @@ import {
  *   sent once, at its first place, required when any of them is. A key over
  *   60 characters is never a catalog key and is dropped. An expression
  *   `field` refuses (`no_field`), and so does a root with no keyed Field.
+ * - **Its steps.** A Field under a Form Step whose `step` is the number 2,
+ *   the nearest Form Step on the walk, is sent with `step: 2`; any other
+ *   Field is step 1 and carries no `step`. A key on both steps is step 1
+ *   (two-step forms spec 5 and 8). Two roots on one form must agree on steps
+ *   as on order and required.
  * - **On a published page.** A root is collected only when a page that is
  *   not a draft holds it, so a draft page's or a page template's body is
  *   not: neither goes live. Its name and its page name the refusals.
@@ -49,6 +54,7 @@ const COMPONENT_NAMES: ReadonlyMap<string, string> = new Map([
 ]);
 
 const FIELD_COMPONENT = `${NAMESPACE}:Field`;
+const FORM_STEP_COMPONENT = `${NAMESPACE}:FormStep`;
 const JOIN_FORM_COMPONENT = `${NAMESPACE}:JoinForm`;
 const JOIN_RESERVED_KEYS: ReadonlySet<string> = new Set([
   "password",
@@ -76,7 +82,8 @@ const MAX_KEY_LENGTH = 60;
 const RFC_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-export type RequestedField = { key: string; required: boolean };
+/** A field as F5 and F3 take it; `step` only for a step-2 field. */
+export type RequestedField = { key: string; required: boolean; step?: 2 };
 
 export type CollectedRoot = {
   rootId: string;
@@ -169,9 +176,12 @@ const fieldsOf = (
   const fields: RequestedField[] = [];
   const index = new Map<string, RequestedField>();
   const visited = new Set<string>([rootId]);
-  const stack = childIds(instances.get(rootId)).reverse();
+  // each entry carries the step of the nearest Form Step above it
+  const stack: Array<[string, 1 | 2]> = childIds(instances.get(rootId))
+    .reverse()
+    .map((id) => [id, 1]);
   while (stack.length > 0) {
-    const id = stack.pop() as string;
+    const [id, inheritedStep] = stack.pop() as [string, 1 | 2];
     if (visited.has(id)) {
       continue;
     }
@@ -185,6 +195,11 @@ const fieldsOf = (
       instance.component === RSVP_FORM_COMPONENT
     ) {
       continue;
+    }
+    let step = inheritedStep;
+    if (instance.component === FORM_STEP_COMPONENT) {
+      const stepProp = propsOf.get(id)?.get("step");
+      step = stepProp?.type === "number" && stepProp.value === 2 ? 2 : 1;
     }
     if (instance.component === FIELD_COMPONENT) {
       const props = propsOf.get(id);
@@ -204,15 +219,26 @@ const fieldsOf = (
       ) {
         const known = index.get(key);
         if (known === undefined) {
-          const field = { key, required };
+          const field: RequestedField =
+            step === 2 ? { key, required, step: 2 } : { key, required };
           index.set(key, field);
           fields.push(field);
-        } else if (required) {
-          known.required = true;
+        } else {
+          if (required) {
+            known.required = true;
+          }
+          // a key on both steps is step 1
+          if (step === 1) {
+            delete known.step;
+          }
         }
       }
     }
-    stack.push(...childIds(instance).reverse());
+    stack.push(
+      ...childIds(instance)
+        .reverse()
+        .map((child): [string, 1 | 2] => [child, step])
+    );
   }
   if (fields.length === 0) {
     return { ok: false, error: "no_field" };
@@ -279,13 +305,15 @@ const sameList = (left: RequestedField[], right: RequestedField[]) =>
   left.length === right.length &&
   left.every(
     (field, index) =>
-      field.key === right[index].key && field.required === right[index].required
+      field.key === right[index].key &&
+      field.required === right[index].required &&
+      field.step === right[index].step
   );
 
 /**
  * One list per form: roots on the same form must send the same list, in the
- * same order and with the same required, or the first two that differ are
- * named.
+ * same order and with the same required and steps, or the first two that
+ * differ are named.
  */
 export const agreeFormRoots = (roots: CollectedRoot[]): AgreeResult => {
   const firstOf = new Map<string, CollectedRoot>();

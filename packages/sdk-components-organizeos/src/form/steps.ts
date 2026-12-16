@@ -126,9 +126,9 @@ type InputElement = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 const controlsOf = (element: Element | null | undefined): InputElement[] =>
   element === null || element === undefined
     ? []
-    : Array.from(
-        element.querySelectorAll<InputElement>("input, select, textarea")
-      );
+    : (Array.from(
+        element.querySelectorAll("input, select, textarea")
+      ) as unknown as InputElement[]);
 
 type FocusRequest =
   | { kind: "first"; step: 1 | 2 }
