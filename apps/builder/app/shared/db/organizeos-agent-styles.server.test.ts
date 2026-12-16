@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { StyleValue } from "@webstudio-is/css-engine";
+import type { ImageValue, StyleValue } from "@webstudio-is/css-engine";
 import type { StyleDecl } from "@webstudio-is/sdk";
 import {
   AGENT_ATTACH_ASSET_IMAGES,
@@ -484,11 +484,11 @@ describe("the adversarial review", () => {
 
 describe("attachability of a person's token (plan 2026-12-09, A1-2, R-A2, R-A3, P1)", () => {
   const assets = new Set(["img1"]);
-  const asset = (id: string): StyleValue => ({
+  const asset = (id: string): ImageValue => ({
     type: "image",
     value: { type: "asset", value: id },
   });
-  const url = (href: string): StyleValue => ({
+  const url = (href: string): ImageValue => ({
     type: "image",
     value: { type: "url", url: href },
   });

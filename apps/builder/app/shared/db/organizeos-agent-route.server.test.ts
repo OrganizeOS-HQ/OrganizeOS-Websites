@@ -226,6 +226,66 @@ describe("each write tool through the real route and engine", () => {
   });
 });
 
+describe("website_attach_token through the real route (token reuse plan, A1-5)", () => {
+  const args = (extra: Record<string, unknown> = {}) => ({
+    pageId: "home",
+    tokenId: "brandToken",
+    elementIds: ["heading"],
+    ...extra,
+  });
+
+  test("a valid body reaches the write and commits", async () => {
+    expect(await call("website_attach_token", args())).toEqual(
+      ok({
+        elementIds: ["heading"],
+        changedCount: 1,
+        version: 8,
+        undoAvailable: true,
+        externalHosts: [],
+      })
+    );
+    expect(db.devBuild().lastTransactionId).toMatch(/^organizeos-agent:/);
+  });
+
+  test("detach: false is an attach", async () => {
+    expect(await call("website_attach_token", args({ detach: false }))).toEqual(
+      ok({ changedCount: 1 })
+    );
+  });
+
+  test.each([
+    ["an unknown key", args({ position: "before-local" })],
+    ["an empty list", args({ elementIds: [] })],
+    [
+      "51 ids",
+      args({
+        elementIds: Array.from({ length: 51 }, (_, index) => `e${index}`),
+      }),
+    ],
+    ["a repeated id", args({ elementIds: ["heading", "heading"] })],
+    ['detach: "yes"', args({ detach: "yes" })],
+    ["a missing tokenId", { pageId: "home", elementIds: ["heading"] }],
+  ])(
+    "%s answers 400 invalid_input and commits nothing",
+    async (_name, body) => {
+      const version = db.devBuild().version;
+      expect(await call("website_attach_token", body)).toEqual({
+        status: 400,
+        body: { ok: false, code: "invalid_input" },
+      });
+      expect(db.devBuild().version).toBe(version);
+    }
+  );
+
+  test("50 ids pass the schema", async () => {
+    const elementIds = Array.from({ length: 50 }, (_, index) => `e${index}`);
+    expect(await call("website_attach_token", args({ elementIds }))).toEqual({
+      status: 200,
+      body: { ok: false, code: "not_found" },
+    });
+  });
+});
+
 describe("the reads through the real route", () => {
   test("structure, element and design answer from the organization's build", async () => {
     expect(
