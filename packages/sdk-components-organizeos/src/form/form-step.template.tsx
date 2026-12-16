@@ -1,3 +1,4 @@
+import { css, PlaceholderValue, ws } from "@webstudio-is/template";
 import { organizeos } from "../shared/proxy";
 
 /**
@@ -12,4 +13,28 @@ import { organizeos } from "../shared/proxy";
  */
 export const formStepTemplate = (step: 1 | 2) => (
   <organizeos.FormStep ws:label={`Step ${step}`} step={step} />
+);
+
+/** What the step note is called in the navigator: One finds it by this. */
+export const STEP_NOTE_LABEL = "Step note";
+
+/**
+ * The step note, as Two adds it under step 1's button on a Signup Form: a
+ * line of the designer's to edit, saying that going on saves the address. It
+ * never names the button, whose text is the designer's too. A full row in a
+ * wrapping row. A function: each call is a tree of its own.
+ */
+export const stepNoteTemplate = () => (
+  <ws.element
+    ws:tag="p"
+    ws:label={STEP_NOTE_LABEL}
+    ws:style={css`
+      flex-basis: 100%;
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.4;
+    `}
+  >
+    {new PlaceholderValue("Your email is saved when you continue.")}
+  </ws.element>
 );
