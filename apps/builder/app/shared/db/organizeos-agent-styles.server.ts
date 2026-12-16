@@ -14,7 +14,12 @@ import {
   toValue,
   type StyleValue,
 } from "@webstudio-is/css-engine";
-import { detailOf } from "./organizeos-agent-rules.server";
+import type { StyleDecl } from "@webstudio-is/sdk";
+import {
+  AGENT_STYLE_STATES,
+  IMAGE_FIX_BLOCKERS,
+  detailOf,
+} from "./organizeos-agent-rules.server";
 
 export const AGENT_CSS_FUNCTIONS: ReadonlySet<string> = new Set([
   // math
@@ -386,4 +391,134 @@ export const parseAgentDeclarations = (
     declarations.push({ property, value: declaration.value });
   }
   return { ok: true, declarations };
+};
+
+// --- a person's tokens an agent may put on an element (token reuse plan) ----
+
+/**
+ * Owner decision R-A2 (OrganizeOS spec 2026-12-09, answered yes 2026-12-16): a
+ * person's token whose image is one of this project's own assets may be put
+ * on an element by an agent. One line to change; tests pin it.
+ */
+export const AGENT_ATTACH_ASSET_IMAGES = true;
+
+/**
+ * A copy of the value in which every image of one of this project's assets
+ * is the keyword none, at any depth (layers, tuples, function arguments);
+ * undefined past the depth bound.
+ */
+const withAssetImagesAsNone = (
+  value: StyleValue,
+  imageAssetIds: ReadonlySet<string>,
+  depth: number
+): StyleValue | undefined => {
+  if (depth > MAX_DEPTH || value === null || typeof value !== "object") {
+    return depth > MAX_DEPTH ? undefined : value;
+  }
+  if (
+    value.type === "image" &&
+    value.value?.type === "asset" &&
+    typeof value.value.value === "string" &&
+    imageAssetIds.has(value.value.value)
+  ) {
+    return { type: "keyword", value: "none" };
+  }
+  if (
+    (value.type === "layers" || value.type === "tuple") &&
+    Array.isArray(value.value)
+  ) {
+    const items: StyleValue[] = [];
+    for (const item of value.value) {
+      const next = withAssetImagesAsNone(
+        item as StyleValue,
+        imageAssetIds,
+        depth + 1
+      );
+      if (next === undefined) {
+        return;
+      }
+      items.push(next);
+    }
+    return { ...value, value: items } as StyleValue;
+  }
+  if (value.type === "function") {
+    const args = withAssetImagesAsNone(value.args, imageAssetIds, depth + 1);
+    return args === undefined ? undefined : { ...value, args };
+  }
+  return value;
+};
+
+/**
+ * A declaration of a person's token an agent may put on an element (R-A3):
+ * with the project's own asset images read as none while assetImages holds,
+ * it passes styleDeclarationAllowed, the rule of the agent's own styles. A
+ * url image, another project's asset, an unparsed url or image-set, an
+ * unlisted function or a property outside the grammar fails as it fails there.
+ */
+export const declarationAttachable = (
+  property: string,
+  value: StyleValue,
+  imageAssetIds: ReadonlySet<string>,
+  options: { assetImages?: boolean } = {}
+): boolean => {
+  const assetImages = options.assetImages ?? AGENT_ATTACH_ASSET_IMAGES;
+  const judged = assetImages
+    ? withAssetImagesAsNone(value, imageAssetIds, 0)
+    : value;
+  return judged !== undefined && styleDeclarationAllowed(property, judged);
+};
+
+/**
+ * Every declaration of the token, at every breakpoint and state, is
+ * attachable, and its state is one an agent may write (plan amendment P1).
+ * A token with no declarations is attachable.
+ */
+export const tokenAttachable = (
+  tokenId: string,
+  styles: Iterable<StyleDecl>,
+  imageAssetIds: ReadonlySet<string>,
+  options: { assetImages?: boolean } = {}
+): boolean => {
+  for (const style of styles) {
+    if (style.styleSourceId !== tokenId) {
+      continue;
+    }
+    if (
+      style.state !== undefined &&
+      AGENT_STYLE_STATES.has(style.state) === false
+    ) {
+      return false;
+    }
+    if (
+      declarationAttachable(
+        style.property,
+        style.value,
+        imageAssetIds,
+        options
+      ) === false
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
+/**
+ * Whether any declaration of these sources, at any breakpoint and state,
+ * blocks the image fix: a width or inline size (R-A5), or an object fit or
+ * aspect ratio (plan amendment P2).
+ */
+export const declaresImageWidth = (
+  sourceIds: ReadonlySet<string>,
+  styles: Iterable<StyleDecl>
+): boolean => {
+  for (const style of styles) {
+    if (
+      sourceIds.has(style.styleSourceId) &&
+      IMAGE_FIX_BLOCKERS.has(style.property)
+    ) {
+      return true;
+    }
+  }
+  return false;
 };
