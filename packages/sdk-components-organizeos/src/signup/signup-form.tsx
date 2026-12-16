@@ -24,15 +24,23 @@ import {
 import { useMergedRef } from "../form/merge-ref";
 import { navigateTo } from "../form/navigate";
 import {
+  getStepProblems,
+  useFormSteps,
+  type BodyPhase,
+  type StepFlow,
+} from "../form/steps";
+import {
   isBuilderRender,
   postWithShareCode,
   stateForAnswer,
   type AnswerStates,
 } from "../form/submit";
 import { readPageShareCode } from "../share-code/share-code";
+import { buildSignupBody } from "./body";
 import { useShareCodeCarrier } from "../share-code/use-share-code-carrier";
 import {
   isRequiredField,
+  parseFormsData,
   resolveSignupForm,
   type SignupFormResolution,
 } from "./forms-data";
@@ -95,58 +103,6 @@ const honeypotStyle: CSSProperties = {
 };
 
 /**
- * The `POST /api/public/site/v1/signups` body. `shareCode` is the visit's share
- * code, sent as `referral_code` (the platform's name) only when the page has
- * one; without it the key is left out.
- */
-const buildSignupBody = ({
-  formId,
-  fields,
-  parts,
-  pagePath,
-  honeypot,
-  shareCode,
-}: {
-  formId: string | undefined;
-  fields: readonly FormFieldConfig[];
-  parts: readonly FormPart[];
-  pagePath: string;
-  honeypot: string;
-  shareCode: string | undefined;
-}) => {
-  const values = new Map<string, string>();
-  for (const part of parts) {
-    if (
-      part.kind !== "input" ||
-      part.name === undefined ||
-      part.read === undefined
-    ) {
-      continue;
-    }
-    // two inputs for one field: keep the one the visitor filled in
-    if (values.get(part.name)) {
-      continue;
-    }
-    values.set(part.name, part.read());
-  }
-  // only the form's own fields, in the form's order
-  const entries: Array<[string, string]> = [];
-  for (const field of fields) {
-    const value = values.get(field.name);
-    if (value !== undefined) {
-      entries.push([field.name, value]);
-    }
-  }
-  return {
-    ...(formId === undefined ? {} : { form_id: formId }),
-    fields: Object.fromEntries(entries),
-    page_path: pagePath,
-    website: honeypot,
-    ...(shareCode === undefined ? {} : { referral_code: shareCode }),
-  };
-};
-
-/**
  * Whether a field the form requires has no Field Input to collect it. The
  * post would go without it, and the platform's invalid_field answer would
  * name a field with no Field Message to show it on, so the visitor could
@@ -177,13 +133,20 @@ const getProblems = ({
   parts,
   nesting,
   state,
+  twoStep,
+  stepsAllowed,
 }: {
   resolution: SignupFormResolution;
   parts: readonly FormPart[];
   nesting: undefined | "root" | "form";
   state: string;
+  twoStep: boolean;
+  stepsAllowed: boolean;
 }) => {
   const problems: string[] = [];
+  if (twoStep && stepsAllowed === false) {
+    problems.push("Two steps need a form made for this site.");
+  }
   if (nesting === "root") {
     problems.push(
       "It sits inside another OrganizeOS form. Forms cannot nest: move it out."
@@ -232,6 +195,9 @@ const getProblems = ({
   if (hasSubmit === false) {
     problems.push("Add a Submit Button.");
   }
+  if (twoStep) {
+    problems.push(...getStepProblems(parts));
+  }
   // A site form's live definition follows the site's publish (builder forms
   // spec D6): a Field added or removed since is the normal state, not a
   // problem, until the next publish brings the definition in step.
@@ -272,6 +238,11 @@ type SignupFormProps = Omit<ComponentProps<"form">, "action" | "onSubmit"> & {
   data?: unknown;
   /** Reveals a state on the canvas; bound to the template's `formState` variable. */
   state?: SignupFormState;
+  /**
+   * The step a two-step form shows on the canvas, bound to the `formStep`
+   * variable. A published page always begins on step 1.
+   */
+  step?: unknown;
   /** Called with each new state and a generic message for it. */
   onStateChange?: (state: SignupFormState, message: string) => void;
   /** After a successful signup: show the Success state, or go to `actionPage`. */
@@ -292,6 +263,8 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
       record,
       data,
       state = "initial",
+      // the shown step, never an attribute
+      step: stepProp,
       onStateChange,
       action = "state",
       actionPage,
@@ -309,12 +282,24 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
       () => resolveSignupForm(record, data),
       [record, data]
     );
+    // Two steps take a site form of the contact-signup kind: never the org
+    // defaults, a CRM form or Contact us.
+    const stepsAllowed = useMemo(
+      () =>
+        resolution.site &&
+        resolution.formId !== undefined &&
+        parseFormsData(data)?.find((form) => form.id === resolution.formId)
+          ?.kind === "contact-signup",
+      [resolution, data]
+    );
     const { parts, register } = usePartRegistry();
     const formRef = useRef<HTMLFormElement | null>(null);
     const ref = useMergedRef(forwardedRef, formRef);
     // a link the designer put inside the form carries the visit's share code
     useShareCodeCarrier({ rootRef: formRef, renderer });
     const honeypotRef = useRef<HTMLInputElement>(null);
+    const steps = useFormSteps({ renderer, parts, step: stepProp, formRef });
+    const shownStep = steps.current;
 
     // The current state follows the state prop (the bound variable, or the
     // design-time selector on the canvas) and moves on with a submission, so
@@ -339,16 +324,69 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
     }, []);
 
     // A published site shows its Unavailable state; the canvas warns instead.
-    const unavailable = resolution.unavailable !== undefined;
+    const unavailable =
+      resolution.unavailable !== undefined ||
+      (steps.twoStep && stepsAllowed === false);
     useEffect(() => {
       if (renderer === undefined && unavailable) {
         report("unavailable", stateMessages.unavailable);
       }
     }, [renderer, unavailable, report]);
 
+    const stepFlow: StepFlow<SignupFormState> = {
+      path: signupsPath,
+      prepare: (phase: BodyPhase) => {
+        const { formId, fields } = resolution;
+        if (
+          resolution.unavailable !== undefined ||
+          stepsAllowed === false ||
+          fields === undefined ||
+          lacksRequiredInput(fields, parts)
+        ) {
+          report("unavailable", stateMessages.unavailable);
+          return;
+        }
+        return buildSignupBody({
+          formId,
+          fields,
+          parts,
+          pagePath: window.location.pathname,
+          honeypot: honeypotRef.current?.value ?? "",
+          // read at submit, never while rendering
+          shareCode: readPageShareCode(),
+          phase,
+        });
+      },
+      answerStates,
+      messages: stateMessages,
+      initial: "initial",
+      submitting: "submitting",
+      invalidFieldMessage,
+      fieldMessage: (name) =>
+        fieldErrorMessage(
+          resolution.fields?.find((item) => item.name === name)
+        ),
+      report,
+      setFieldErrors,
+      finished: (next) => {
+        if (
+          next === "success" &&
+          action === "page" &&
+          typeof actionPage === "string" &&
+          actionPage !== ""
+        ) {
+          navigateTo(actionPage);
+        }
+      },
+    };
+
     const submitting = useRef(false);
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+      if (steps.twoStep) {
+        steps.submit(stepFlow);
+        return;
+      }
       // the builder's canvas and preview never post
       if (isBuilderRender(renderer) || submitting.current) {
         return;
@@ -419,7 +457,14 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
     }
     const problems =
       renderer === "canvas"
-        ? getProblems({ resolution, parts, nesting, state: current })
+        ? getProblems({
+            resolution,
+            parts,
+            nesting,
+            state: current,
+            twoStep: steps.twoStep,
+            stepsAllowed,
+          })
         : [];
 
     const root = useMemo<FormRoot>(
@@ -429,8 +474,16 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
         site: resolution.site,
         fieldErrors,
         state: current,
+        step: shownStep,
       }),
-      [register, resolution.fields, resolution.site, fieldErrors, current]
+      [
+        register,
+        resolution.fields,
+        resolution.site,
+        fieldErrors,
+        current,
+        shownStep,
+      ]
     );
 
     return (

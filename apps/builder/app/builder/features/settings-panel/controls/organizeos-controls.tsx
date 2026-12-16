@@ -59,6 +59,7 @@ import {
   changeSignupForm,
   fieldComponent,
   findSignupFormRoot,
+  formStepComponent,
   getFieldRows,
   getSignupWarning,
   isNestedInForm,
@@ -84,6 +85,7 @@ import {
 import { BasePage } from "./url";
 import { FieldNameControl } from "./organizeos-field-control";
 import { SiteFieldsControl } from "./organizeos-site-fields";
+import { SignupStepsControl, stepRowsOf } from "./organizeos-steps";
 import { FormSettingsRows } from "./organizeos-form-settings";
 import { $unsavedForms } from "~/builder/features/organizeos-panel/form-settings";
 import {
@@ -109,7 +111,7 @@ import {
 /**
  * The OrganizeOS blocks' own Settings rows (fork doc section 9, "In the
  * builder"), behind one marked branch in combined.tsx. The Signup Form's rows
- * read Form, State, Fields and After submit, each at the panel's width with
+ * read Form, Steps and Show (two-step forms), State, Fields and After submit, each at the panel's width with
  * no help text; a Field under a Signup Form picks its form field from a list;
  * the RSVP Form keeps its record picker; a Product Grid's Show and a Product
  * Card's Product write the block's own data. Anything else falls through to
@@ -119,6 +121,7 @@ import {
 export type OrganizeosControlKind =
   | "signup-record"
   | "signup-state"
+  | "signup-steps"
   | "signup-fields"
   | "signup-after-submit"
   | "record"
@@ -154,6 +157,13 @@ export const getOrganizeosControl = ({
         return "signup-record";
       case "state":
         return "signup-state";
+      // the Steps and Show rows (two-step forms, Fork 1), drawn only when
+      // the root is offered steps or holds them
+      case "step":
+        return instanceSelector !== undefined &&
+          stepRowsOf(instanceSelector[0]) !== undefined
+          ? "signup-steps"
+          : "hidden";
       case "data":
         return "signup-fields";
       case "action":
@@ -164,6 +174,10 @@ export const getOrganizeosControl = ({
         return "hidden";
     }
     return;
+  }
+  // A Form Step's number: the root's Steps row writes it, no row draws it.
+  if (component === formStepComponent && propName === "step") {
+    return "hidden";
   }
   // A site form's Field definition: the forms panel writes it, no row draws it.
   if (
@@ -266,6 +280,8 @@ const renderKind = (
       return <SignupFormRecordControl {...textProps} />;
     case "signup-state":
       return <SignupStateControl {...textProps} />;
+    case "signup-steps":
+      return <SignupStepsControl {...textProps} />;
     case "signup-fields":
       return <SignupFieldsControl {...textProps} />;
     case "signup-after-submit":
@@ -630,6 +646,9 @@ const SignupFieldsControl = ({
     notSaved:
       siteForms && typeof record === "string" && unsaved.has(record.trim()),
     differsElsewhere: marked && fieldsDifferElsewhere(rootId),
+    stepsAllowed:
+      marked &&
+      ["contact-signup", "membership"].includes(formKindOf(rootId, data)),
   });
   // with the switch on, the form's Lists and Confirm by email follow
   const settings = siteForms && (

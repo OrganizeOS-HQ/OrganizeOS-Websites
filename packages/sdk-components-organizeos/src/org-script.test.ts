@@ -5132,3 +5132,103 @@ describe("findPausedExpressions", () => {
     });
   });
 });
+
+// Two-step site forms: the Steps row binds a root's `step` to a variable,
+// `formStep`, beside its `state`, as `formState` is. Neither pauses.
+describe("a two-step root's step binding", () => {
+  test.each([
+    "@organizeos/site-components:SignupForm",
+    "@organizeos/site-components:JoinForm",
+  ])("%s: step bound to formStep ships and pauses nothing", (component) => {
+    const formState = encodeDataSourceVariable("form-state");
+    const formStep = encodeDataSourceVariable("form-step");
+    const root: Instance = {
+      type: "instance",
+      id: "root",
+      component,
+      children: [],
+    };
+    const instances = new Map<string, Instance>([
+      [
+        "body",
+        {
+          type: "instance",
+          id: "body",
+          component: "Body",
+          children: [{ type: "id", value: "root" }],
+        },
+      ],
+      ["root", root],
+    ]);
+    const stepProp: Prop = {
+      id: "root:step",
+      instanceId: "root",
+      name: "step",
+      type: "expression",
+      value: formStep,
+    };
+    const props: Prop[] = [
+      {
+        id: "root:state",
+        instanceId: "root",
+        name: "state",
+        type: "expression",
+        value: formState,
+      },
+      stepProp,
+      {
+        id: "root:onStateChange",
+        instanceId: "root",
+        name: "onStateChange",
+        type: "action",
+        value: [
+          { type: "execute", args: ["state"], code: `${formState} = state` },
+        ],
+      },
+    ];
+    const dataSources = new Map<string, DataSource>([
+      [
+        "form-state",
+        {
+          type: "variable",
+          id: "form-state",
+          name: "formState",
+          scopeInstanceId: "root",
+          value: { type: "string", value: "initial" },
+        },
+      ],
+      [
+        "form-step",
+        {
+          type: "variable",
+          id: "form-step",
+          name: "formStep",
+          scopeInstanceId: "root",
+          value: { type: "number", value: 1 },
+        },
+      ],
+    ]);
+    const page: Page = {
+      id: "home",
+      name: "Home",
+      title: '"Home"',
+      path: "",
+      rootInstanceId: "body",
+      meta: {},
+    };
+    expect(
+      findPausedExpressions({
+        pages: [page],
+        instances,
+        props,
+        dataSources,
+        resources: new Map(),
+      })
+    ).toEqual([]);
+    expect(propMayShip(root, stepProp)).toBe(true);
+    // no new action: nothing in the tree writes the step
+    expect(plainDataActionProps.get(component)).toEqual(
+      new Set(["onStateChange"])
+    );
+  });
+});

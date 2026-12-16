@@ -1,0 +1,39 @@
+{
+  "description": "F5: a two-step form stages its fields with step 2 on the second step's fields (two-step forms spec 5); step 1 may be sent or left out, and is never stored. Paths are relative to /api/internal/websites2/forms/{organizationId}.",
+  "request": {
+    "method": "PUT",
+    "path": "/builds/build-2/fields",
+    "body": {
+      "forms": [
+        {
+          "formId": "51000000-0000-4000-8000-000000000001",
+          "fields": [
+            {
+              "key": "email",
+              "required": true,
+              "step": 1
+            },
+            {
+              "key": "first_name",
+              "required": false
+            },
+            {
+              "key": "phone",
+              "required": false,
+              "step": 2
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "status": 200,
+  "answer": {
+    "forms": [
+      {
+        "formId": "51000000-0000-4000-8000-000000000001",
+        "outcome": "staged"
+      }
+    ]
+  }
+}

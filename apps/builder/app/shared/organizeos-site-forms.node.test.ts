@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Instance, Pages, Prop } from "@webstudio-is/sdk";
+import stageTwoStep from "./__fixtures__/forms-door/f5-stage-two-step.json";
 import {
   SITE_FORM_PROP,
   agreeFormRoots,
@@ -593,4 +594,216 @@ describe("agreeFormRoots", () => {
       });
     }
   );
+});
+
+// Characterization, written before the two-step forms and passing before and
+// after them: a one-step build stages the same bytes.
+describe("a one-step build's F5 body", () => {
+  test("is byte for byte today's", () => {
+    const data = build(
+      [
+        { id: "body", children: ["root", "join"] },
+        { id: "root", component: form, children: ["wrap", "f2"] },
+        { id: "wrap", children: ["f0", "f1"] },
+        { id: "f0", component: field },
+        { id: "f1", component: field },
+        { id: "f2", component: field },
+        { id: "join", component: joinForm, children: ["j0", "j1"] },
+        { id: "j0", component: field },
+        { id: "j1", component: field },
+      ],
+      [
+        ["root", SITE_FORM_PROP, "string", "contact-signup"],
+        ["root", "record", "string", FORM],
+        ["f0", "field", "string", "first_name"],
+        ["f1", "field", "string", "email"],
+        ["f1", "required", "boolean", true],
+        ["f2", "field", "string", "phone"],
+        ["join", SITE_FORM_PROP, "string", "membership"],
+        ["join", "record", "string", OTHER],
+        ["j0", "field", "string", "name"],
+        ["j0", "required", "boolean", true],
+        ["j1", "field", "string", "email"],
+      ]
+    );
+    const agreed = agreeFormRoots(roots(collectFormRoots(data)));
+    if (agreed.ok === false) {
+      throw new Error("refused");
+    }
+    expect(JSON.stringify({ forms: agreed.forms })).toBe(
+      `{"forms":[{"formId":"${FORM}","fields":[{"key":"first_name","required":false},{"key":"email","required":true},{"key":"phone","required":false}]},{"formId":"${OTHER}","fields":[{"key":"name","required":true},{"key":"email","required":false}]}]}`
+    );
+  });
+});
+
+// Two-step forms: a Field under a step-2 Form Step is sent with `step: 2`
+// (two-step forms spec 5 and 8; plan 2026-12-16 Fork 1, P16, F8).
+describe("steps", () => {
+  const formStep = `${ns}:FormStep`;
+  /** A marked root with Form Steps 1 and 2, each holding Fields. */
+  const twoStep = (
+    one: string[],
+    two: string[],
+    {
+      stepTwoValue = ["number", 2] as [Prop["type"], unknown],
+      extra = [] as Array<[string, string, Prop["type"], unknown]>,
+    } = {}
+  ) =>
+    build(
+      [
+        { id: "body", children: ["root"] },
+        { id: "root", component: form, children: ["content"] },
+        { id: "content", children: ["s1", "s2"] },
+        { id: "s1", component: formStep, children: one.map((_, i) => `a${i}`) },
+        { id: "s2", component: formStep, children: two.map((_, i) => `b${i}`) },
+        ...one.map((_, i) => ({ id: `a${i}`, component: field })),
+        ...two.map((_, i) => ({ id: `b${i}`, component: field })),
+      ],
+      [
+        ["root", SITE_FORM_PROP, "string", "contact-signup"],
+        ["root", "record", "string", FORM],
+        ["s1", "step", "number", 1],
+        ["s2", "step", stepTwoValue[0], stepTwoValue[1]],
+        ...one.map(
+          (key, i) =>
+            [`a${i}`, "field", "string", key] as [
+              string,
+              string,
+              Prop["type"],
+              unknown,
+            ]
+        ),
+        ...two.map(
+          (key, i) =>
+            [`b${i}`, "field", "string", key] as [
+              string,
+              string,
+              Prop["type"],
+              unknown,
+            ]
+        ),
+        ...extra,
+      ]
+    );
+
+  test("email and first name on step 1 and phone on step 2 stage the fixture's body, without its step 1", () => {
+    const data = twoStep(["email", "first_name"], ["phone"], {
+      extra: [["a0", "required", "boolean", true]],
+    });
+    const agreed = agreeFormRoots(roots(collectFormRoots(data)));
+    if (agreed.ok === false) {
+      throw new Error("refused");
+    }
+    const expected = structuredClone(stageTwoStep.request.body);
+    for (const item of expected.forms[0].fields as Array<{ step?: number }>) {
+      if (item.step === 1) {
+        delete item.step;
+      }
+    }
+    expect(JSON.stringify({ forms: agreed.forms })).toBe(
+      JSON.stringify(expected)
+    );
+  });
+
+  test("a key on both steps is step 1, wherever it comes first", () => {
+    expect(
+      roots(collectFormRoots(twoStep(["email"], ["phone", "email"])))[0].fields
+    ).toEqual([
+      { key: "email", required: false },
+      { key: "phone", required: false, step: 2 },
+    ]);
+    const data = build(
+      [
+        { id: "body", children: ["root"] },
+        { id: "root", component: form, children: ["s2", "s1"] },
+        { id: "s2", component: formStep, children: ["b0"] },
+        { id: "s1", component: formStep, children: ["a0"] },
+        { id: "b0", component: field },
+        { id: "a0", component: field },
+      ],
+      [
+        ["root", SITE_FORM_PROP, "string", "contact-signup"],
+        ["root", "record", "string", FORM],
+        ["s2", "step", "number", 2],
+        ["b0", "field", "string", "phone"],
+        ["a0", "field", "string", "phone"],
+      ]
+    );
+    expect(roots(collectFormRoots(data))[0].fields).toEqual([
+      { key: "phone", required: false },
+    ]);
+  });
+
+  test("a Field outside any Form Step is step 1", () => {
+    const data = build(
+      [
+        { id: "body", children: ["root"] },
+        { id: "root", component: form, children: ["f0", "s2"] },
+        { id: "f0", component: field },
+        { id: "s2", component: formStep, children: ["b0"] },
+        { id: "b0", component: field },
+      ],
+      [
+        ["root", SITE_FORM_PROP, "string", "contact-signup"],
+        ["root", "record", "string", FORM],
+        ["s2", "step", "number", 2],
+        ["f0", "field", "string", "email"],
+        ["b0", "field", "string", "phone"],
+      ]
+    );
+    expect(roots(collectFormRoots(data))[0].fields).toEqual([
+      { key: "email", required: false },
+      { key: "phone", required: false, step: 2 },
+    ]);
+  });
+
+  test.each([
+    ["the string 2", ["string", "2"]],
+    ["an expression", ["expression", "2"]],
+    ["the number 3", ["number", 3]],
+  ] as Array<[string, [Prop["type"], unknown]]>)(
+    "a Form Step whose step is %s is step 1",
+    (_case, stepTwoValue) => {
+      expect(
+        roots(
+          collectFormRoots(twoStep(["email"], ["phone"], { stepTwoValue }))
+        )[0].fields
+      ).toEqual([
+        { key: "email", required: false },
+        { key: "phone", required: false },
+      ]);
+    }
+  );
+
+  test("the nearest Form Step decides", () => {
+    const data = build(
+      [
+        { id: "body", children: ["root"] },
+        { id: "root", component: form, children: ["s2"] },
+        { id: "s2", component: formStep, children: ["s1"] },
+        { id: "s1", component: formStep, children: ["f0"] },
+        { id: "f0", component: field },
+      ],
+      [
+        ["root", SITE_FORM_PROP, "string", "contact-signup"],
+        ["root", "record", "string", FORM],
+        ["s2", "step", "number", 2],
+        ["s1", "step", "number", 1],
+        ["f0", "field", "string", "phone"],
+      ]
+    );
+    expect(roots(collectFormRoots(data))[0].fields).toEqual([
+      { key: "phone", required: false },
+    ]);
+  });
+
+  test("two roots on one form that differ only in steps share a form", () => {
+    const email = { key: "email", required: true };
+    const a = root("a", FORM, [email, { key: "phone", required: false }]);
+    const b = root("b", FORM, [
+      email,
+      { key: "phone", required: false, step: 2 },
+    ]);
+    expect(agreeFormRoots([a, b])).toEqual({ ok: false, first: a, second: b });
+  });
 });

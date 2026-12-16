@@ -1108,6 +1108,48 @@ describe("rest.organizeos-publish: staging site forms", () => {
     }
   );
 
+  // two-step forms (plan 2026-12-16 Fork 1, Task 4): a Field under a step-2
+  // Form Step is staged with step 2, and a refusal still names its block
+  test("a step-2 Field is staged with its step, and F5's invalid_field names its block", async () => {
+    const build = twoForms();
+    const root = build.instances.get("b") as Instance;
+    build.instances.set("b", {
+      ...root,
+      children: [{ type: "id", value: "b-step" }],
+    });
+    build.instances.set("b-step", {
+      type: "instance",
+      id: "b-step",
+      component: `${ns}:FormStep`,
+      children: root.children,
+    });
+    build.props.set("b-step:step", {
+      id: "b-step:step",
+      instanceId: "b-step",
+      name: "step",
+      type: "number",
+      value: 2,
+    });
+    state.buildForms = build;
+    state.stageAnswer = answerOf(422, {
+      error: "invalid_field",
+      formId: FORM_B,
+      field: "email",
+    });
+    expect(await refusal(await call())).toEqual({
+      status: 409,
+      body: {
+        ok: false,
+        error: "forms",
+        message: "Forms could not be saved: Contact us on Events.",
+      },
+    });
+    expect(new TextDecoder().decode(staged[0].body)).toContain(
+      `{"formId":"${FORM_B}","fields":[{"key":"email","required":true,"step":2}]}`
+    );
+    expectRefused();
+  });
+
   test.each([
     [
       "the door dark (404, empty body)",

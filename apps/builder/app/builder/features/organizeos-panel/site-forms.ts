@@ -238,10 +238,10 @@ export const matchFieldsToSiteForm = async (
 const rootFieldsOf = (rootId: Instance["id"]) => {
   const instances = $instances.get();
   const props = $props.get();
-  const { byName, order } = listRootFields(rootId, instances, props);
+  const { byName, order, keySteps } = listRootFields(rootId, instances, props);
   const keeps = keepsKey(rootId);
   // a blank Field is no key (F3 refuses one), and a Join Form sends no
-  // password
+  // password; a step-2 key carries `step: 2` (two-step forms plan P16)
   return order
     .filter((key) => key !== "" && keeps(key))
     .map((key) => ({
@@ -255,6 +255,7 @@ const rootFieldsOf = (rootId: Instance["id"]) => {
             prop.value
         )
       ),
+      ...(keySteps?.get(key) === 2 ? { step: 2 as const } : {}),
     }));
 };
 
@@ -338,6 +339,8 @@ export type SiteFieldRow = {
   label: string;
   required: boolean;
   locked: boolean;
+  /** On a two-step root, 2 for a key whose Fields are all on step 2. */
+  step?: 2;
 };
 
 const isRequiredFieldOf = (fieldId: Instance["id"]) =>
@@ -392,7 +395,7 @@ export const siteFieldRows = (
   kind: FormsKind = "contact-signup"
 ): SiteFieldRow[] => {
   const kindLocks = lockedKeysOf(kind);
-  const { byName, order } = listRootFields(
+  const { byName, order, keySteps } = listRootFields(
     rootId,
     $instances.get(),
     $props.get()
@@ -406,6 +409,7 @@ export const siteFieldRows = (
         label: entry?.label ?? key,
         required: (byName.get(key) ?? []).some(isRequiredFieldOf),
         locked: entry?.locked === true || kindLocks.has(key),
+        ...(keySteps?.get(key) === 2 ? { step: 2 as const } : {}),
       };
     });
 };
@@ -556,10 +560,13 @@ export const catalogAddOptions = (
   };
 };
 
-/** A root's list as the publish sends it: keys in order, with required. */
+/**
+ * A root's list as the publish sends it: keys in order, with required and
+ * step (two-step forms plan P16).
+ */
 const rootListOf = (rootId: Instance["id"]) =>
   siteFieldRows(rootId, undefined)
-    .map(({ key, required }) => `${key}:${required}`)
+    .map(({ key, required, step = 1 }) => `${key}:${required}:${step}`)
     .join(",");
 
 /** The root carries a site form mark of a known kind (fork doc section 9). */

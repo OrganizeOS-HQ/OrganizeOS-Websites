@@ -29,6 +29,9 @@ test("no source in the package uses dangerouslySetInnerHTML, but the org-script 
   expect(files).toContain(join("join", "terms-line.tsx"));
   expect(files).toContain(join("join", "join-parts.template.tsx"));
   expect(files).toContain("join-form.template.tsx");
+  // the two-step forms' Form Step and its template
+  expect(files).toContain(join("form", "form-step.tsx"));
+  expect(files).toContain(join("form", "form-step.template.tsx"));
   const naming = files.filter(
     (path) =>
       /\.test\.tsx?$/.test(path) === false &&

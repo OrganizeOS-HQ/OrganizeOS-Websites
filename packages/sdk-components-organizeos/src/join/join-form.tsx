@@ -24,6 +24,12 @@ import {
 import { useMergedRef } from "../form/merge-ref";
 import { navigateTo } from "../form/navigate";
 import {
+  getStepProblems,
+  useFormSteps,
+  type BodyPhase,
+  type StepFlow,
+} from "../form/steps";
+import {
   isBuilderRender,
   postWithShareCode,
   stateForAnswer,
@@ -109,10 +115,14 @@ const isRendered = (element: Element | null | undefined) =>
  * Whether the Join Form lacks a part it never posts without: an input for a
  * required field (Email, Password, a required form field), or a Terms line
  * the visitor can see. `accept_terms` stands for the line the visitor saw.
+ *
+ * `termsSeen`: a two-step form's finish, whose start passed this check with
+ * the Terms line rendered on step 1, now hidden with it.
  */
 export const lacksLockedPart = (
   fields: readonly FormFieldConfig[],
-  parts: readonly FormPart[]
+  parts: readonly FormPart[],
+  { termsSeen = false }: { termsSeen?: boolean } = {}
 ) => {
   const collected = new Set<string>();
   const terms: FormPart[] = [];
@@ -135,6 +145,9 @@ export const lacksLockedPart = (
   ) {
     return true;
   }
+  if (termsSeen) {
+    return false;
+  }
   return terms.some((part) => isRendered(part.element?.())) === false;
 };
 
@@ -144,13 +157,20 @@ const getProblems = ({
   parts,
   nesting,
   state,
+  twoStep,
+  stepsAllowed,
 }: {
   resolution: JoinFormResolution;
   parts: readonly FormPart[];
   nesting: undefined | "root" | "form";
   state: string;
+  twoStep: boolean;
+  stepsAllowed: boolean;
 }) => {
   const problems: string[] = [];
+  if (twoStep && stepsAllowed === false) {
+    problems.push("Two steps need a form made for this site.");
+  }
   if (nesting === "root") {
     problems.push(
       "It sits inside another OrganizeOS form. Forms cannot nest: move it out."
@@ -220,6 +240,15 @@ const getProblems = ({
   if (hasSubmit === false) {
     problems.push("Add a Submit Button.");
   }
+  if (twoStep) {
+    problems.push(...getStepProblems(parts));
+    if (parts.some((part) => part.kind === "terms" && part.step === 2)) {
+      problems.push("The Terms line must be on step 1.");
+    }
+    if (parts.some((part) => part.kind === "password" && part.step !== 2)) {
+      problems.push("The Password Field must be on step 2.");
+    }
+  }
   for (const name of new Set(fieldNames)) {
     if (name === "") {
       problems.push("A Field has no form field. Set one in its settings.");
@@ -264,6 +293,11 @@ type JoinFormProps = Omit<ComponentProps<"form">, "action" | "onSubmit"> & {
   data?: unknown;
   /** Reveals a state on the canvas; bound to the template's `formState` variable. */
   state?: JoinFormState;
+  /**
+   * The step a two-step form shows on the canvas, bound to the `formStep`
+   * variable. A published page always begins on step 1.
+   */
+  step?: unknown;
   /** Called with each new state and a generic message for it. */
   onStateChange?: (state: JoinFormState, message: string) => void;
   /** After Check your email: show the state, or go to `actionPage`. */
@@ -285,6 +319,8 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
       record,
       data,
       state = "initial",
+      // the shown step, never an attribute
+      step: stepProp,
       onStateChange,
       action = "state",
       actionPage,
@@ -308,6 +344,10 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
     // a link the designer put inside the form carries the visit's share code
     useShareCodeCarrier({ rootRef: formRef, renderer });
     const honeypotRef = useRef<HTMLInputElement>(null);
+    const steps = useFormSteps({ renderer, parts, step: stepProp, formRef });
+    const shownStep = steps.current;
+    // Two steps take a site form: never a CRM form.
+    const stepsAllowed = resolution.site && resolution.formId !== undefined;
 
     const [current, setCurrent] = useState<string>(state);
     const [stateProp, setStateProp] = useState(state);
@@ -329,16 +369,72 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
     }, []);
 
     // A published site shows its Unavailable state; the canvas warns instead.
-    const unavailable = resolution.unavailable !== undefined;
+    const unavailable =
+      resolution.unavailable !== undefined ||
+      (steps.twoStep && stepsAllowed === false);
     useEffect(() => {
       if (renderer === undefined && unavailable) {
         report("unavailable", stateMessages.unavailable);
       }
     }, [renderer, unavailable, report]);
 
+    const stepFlow: StepFlow<JoinFormState> = {
+      path: memberSignupsPath,
+      prepare: (phase: BodyPhase, { termsSeen }) => {
+        const { formId, fields, formFields } = resolution;
+        if (
+          resolution.unavailable !== undefined ||
+          stepsAllowed === false ||
+          formId === undefined ||
+          fields === undefined ||
+          formFields === undefined ||
+          lacksLockedPart(fields, parts, { termsSeen })
+        ) {
+          report("unavailable", stateMessages.unavailable);
+          return;
+        }
+        return buildJoinBody({
+          formId,
+          formFields,
+          parts,
+          pagePath: window.location.pathname,
+          honeypot: honeypotRef.current?.value ?? "",
+          // read at submit, never while rendering
+          shareCode: readPageShareCode(),
+          phase,
+        });
+      },
+      answerStates,
+      messages: stateMessages,
+      initial: "initial",
+      submitting: "submitting",
+      invalidFieldMessage,
+      fieldMessage: (name) =>
+        fieldErrorMessage(
+          resolution.fields?.find((item) => item.name === name)
+        ),
+      passwordMessage: passwordRulesMessage,
+      report,
+      setFieldErrors,
+      finished: (next) => {
+        if (
+          next === "confirm-email" &&
+          action === "page" &&
+          typeof actionPage === "string" &&
+          actionPage !== ""
+        ) {
+          navigateTo(actionPage);
+        }
+      },
+    };
+
     const submitting = useRef(false);
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+      if (steps.twoStep) {
+        steps.submit(stepFlow);
+        return;
+      }
       // the builder's canvas and preview never post
       if (isBuilderRender(renderer) || submitting.current) {
         return;
@@ -412,7 +508,14 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
     }
     const problems =
       renderer === "canvas"
-        ? getProblems({ resolution, parts, nesting, state: current })
+        ? getProblems({
+            resolution,
+            parts,
+            nesting,
+            state: current,
+            twoStep: steps.twoStep,
+            stepsAllowed,
+          })
         : [];
 
     // The Fields read every field but the Password, which the Password
@@ -430,8 +533,16 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
         site: resolution.site,
         fieldErrors,
         state: current,
+        step: shownStep,
       }),
-      [register, fieldsForFields, resolution.site, fieldErrors, current]
+      [
+        register,
+        fieldsForFields,
+        resolution.site,
+        fieldErrors,
+        current,
+        shownStep,
+      ]
     );
 
     return (
