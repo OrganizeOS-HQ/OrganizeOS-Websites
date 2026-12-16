@@ -8,7 +8,10 @@ import {
   encodeDataSourceVariable,
 } from "@webstudio-is/sdk";
 import { renderTemplate } from "@webstudio-is/template";
-import { formStepTemplate } from "@organizeos/site-components/form-step-template";
+import {
+  formStepTemplate,
+  stepNoteTemplate,
+} from "@organizeos/site-components/form-step-template";
 import type { RuntimeMutationAccumulator } from "~/shared/instance-utils/data";
 import { $isContentMode } from "~/shared/nano-states/misc";
 import { $instances, $props } from "~/shared/sync/data-stores";
@@ -17,6 +20,7 @@ import {
   findStepInsertTarget,
   formStepVariableName,
   getState,
+  joinFormComponent,
   listRootFields,
   passwordFieldComponent,
   runStaged,
@@ -130,7 +134,7 @@ const indexIn = (
  * directly after the two steps, so it shows on either. Form Step 2 follows
  * with a copy of the button, which keeps the form's own text; step 1's
  * button reads "Next". A Join Form's Password Field moves to step 2, before
- * its button. `step` is bound to a new variable, `formStep` (1), scoped to
+ * its button. On a Signup Form, step 1 ends with the step note. `step` is bound to a new variable, `formStep` (1), scoped to
  * the root. A two-step root is left as it is; Form Steps of another shape
  * are unwrapped first.
  */
@@ -248,6 +252,20 @@ export const wrapFormStepsMutable = (
       mode: "text",
     },
   });
+  // a Signup Form's step 1 says that going on saves the address; One
+  // removes the line (owner answer, 2026-12-16)
+  if (instances.get(rootId)?.component !== joinFormComponent) {
+    accumulator.execute({
+      id: "instances.insertFragment",
+      input: {
+        parentInstanceId: stepOne,
+        fragment: renderTemplate(stepNoteTemplate(), nanoid),
+        insertIndex:
+          getState(accumulator).instances.get(stepOne)?.children.length ?? 0,
+      },
+      context: { allowLegacyContentModelWarnings: true },
+    });
+  }
   if (password !== undefined) {
     accumulator.execute({
       id: "instances.move",

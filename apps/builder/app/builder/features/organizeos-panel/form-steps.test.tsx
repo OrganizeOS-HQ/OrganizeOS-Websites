@@ -188,7 +188,12 @@ const cards = [
     two: [
       "h2",
       {
-        "Step 1": ["Field:email", "Field:first_name", "Button:Next"],
+        "Step 1": [
+          "Field:email",
+          "Field:first_name",
+          "Button:Next",
+          "Step note",
+        ],
       },
       { "Step 2": ["Button:Sign up"] },
       "Error",
@@ -199,7 +204,7 @@ const cards = [
     label: "Signup Form, inline",
     template: () => organizeosTemplates.SignupFormInline.template,
     two: [
-      { "Step 1": ["Field:email", "Button:Next"] },
+      { "Step 1": ["Field:email", "Button:Next", "Step note"] },
       { "Step 2": ["Button:Sign up"] },
       "Error",
     ],
@@ -215,6 +220,7 @@ const cards = [
           "Field:last_name",
           "Field:email",
           "Button:Next",
+          "Step note",
         ],
       },
       { "Step 2": ["Button:Sign up"] },
@@ -328,6 +334,7 @@ describe("setFormSteps", () => {
           "Text",
           "Field:phone",
           "Button:Next",
+          "Step note",
         ],
       },
       { "Step 2": ["Button:Send"] },
@@ -343,6 +350,35 @@ describe("setFormSteps", () => {
       "Button:Send",
       "Text",
     ]);
+  });
+
+  test("the step note is a line of text under Next; One deletes it from either step, and a Join Form gets none", async () => {
+    const rootId = place(withDesignerParts());
+    await setFormSteps(rootId, 2);
+    const notes = () =>
+      [...$instances.get().values()].filter(
+        (instance) => instance.label === "Step note"
+      );
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toMatchObject({ component: "ws:element", tag: "p" });
+    expect(textOf(notes()[0])).toBe("Your email is saved when you continue.");
+    // moved to step 2 by the designer: One still deletes it
+    const { stepTwo } = rootStepsOf(rootId, $instances.get(), $props.get());
+    const noteId = notes()[0].id;
+    const moved = structuredClone($instances.get());
+    for (const instance of moved.values()) {
+      instance.children = instance.children.filter(
+        (child) => child.type !== "id" || child.value !== noteId
+      );
+    }
+    moved.get(stepTwo as string)?.children.push({ type: "id", value: noteId });
+    $instances.set(moved);
+    await setFormSteps(rootId, 1);
+    expect(notes()).toHaveLength(0);
+
+    const joinId = place(organizeosTemplates.JoinForm.template);
+    await setFormSteps(joinId, 2);
+    expect(notes()).toHaveLength(0);
   });
 
   test("Two on a two-step root changes nothing; on a root with a lone Form Step it unwraps first", async () => {
@@ -363,7 +399,7 @@ describe("setFormSteps", () => {
     );
     await setFormSteps(lone, 2);
     expect(contentOf(lone)).toEqual([
-      { "Step 1": ["Field:email", "Button:Next"] },
+      { "Step 1": ["Field:email", "Button:Next", "Step note"] },
       { "Step 2": ["Button:Send"] },
     ]);
   });
@@ -429,7 +465,7 @@ describe("setFormSteps", () => {
     );
     expect(await setFormSteps("inItem", 2)).toBe(true);
     expect(contentOf("inItem")).toEqual([
-      { "Step 1": ["Field:email", "Button:Next"] },
+      { "Step 1": ["Field:email", "Button:Next", "Step note"] },
       { "Step 2": ["Button:Send"] },
     ]);
     expect(stepVariable("inItem")?.scopeInstanceId).toBe("inItem");
@@ -483,7 +519,7 @@ describe("the Fields list on a two-step root", () => {
     const before = snapshot();
     expect(await moveSiteFieldToStep(rootId, "first_name", 2)).toBe(true);
     expect(contentOf(rootId)).toEqual([
-      { "Step 1": ["Field:email", "Button:Next"] },
+      { "Step 1": ["Field:email", "Button:Next", "Step note"] },
       { "Step 2": ["Field:first_name", "Button:Sign up"] },
     ]);
     expect(siteFieldRows(rootId, undefined)).toMatchObject([
@@ -500,7 +536,7 @@ describe("the Fields list on a two-step root", () => {
     await moveSiteFieldToStep(rootId, "phone", 2, "zip");
     await moveSiteFieldToStep(rootId, "first_name", 2);
     expect(contentOf(rootId)).toEqual([
-      { "Step 1": ["Field:email", "Button:Next"] },
+      { "Step 1": ["Field:email", "Button:Next", "Step note"] },
       {
         "Step 2": [
           "Field:phone",
@@ -566,7 +602,7 @@ describe("the Fields list on a two-step root", () => {
       custom: false,
     });
     expect(contentOf(rootId)).toEqual([
-      { "Step 1": ["Field:email", "Button:Next"] },
+      { "Step 1": ["Field:email", "Button:Next", "Step note"] },
       { "Step 2": ["Field:first_name", "Field:phone", "Button:Sign up"] },
     ]);
   });

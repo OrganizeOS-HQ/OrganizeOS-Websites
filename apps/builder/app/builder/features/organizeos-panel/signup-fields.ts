@@ -16,6 +16,7 @@ import {
 } from "@webstudio-is/project-build/runtime";
 // the narrow exports, as the block insert imports localStylesFirst: neither
 // brings the template catalog into the canvas
+import { STEP_NOTE_LABEL } from "@organizeos/site-components/form-step-template";
 import { localStylesFirst } from "@organizeos/site-components/style-order";
 import {
   type FieldTemplateField,
@@ -1201,7 +1202,8 @@ const findStepPartTarget = (
  * One (two-step forms plan P14, F1): a root's Form Steps unwrapped in tree
  * order, each one's children put where it was, so step 1's come before step
  * 2's. Step 1's Submit Button is deleted when step 2 has one (it keeps the
- * form's own text); otherwise both steps' buttons stay. The root's `step`
+ * form's own text); otherwise both steps' buttons stay. A step note inside a
+ * step is deleted. The root's `step`
  * prop and the variable it reads, `formStep`, are deleted. Nothing when the
  * root has no Form Step and no `step` prop. On the accumulator's state.
  */
@@ -1232,6 +1234,19 @@ export const unwrapFormStepsMutable = (
         input: { instanceIds: buttons },
       });
     }
+  }
+  // the step note Two added, wherever it sits in a step now
+  const notes = tree.placed.flatMap(({ id }) =>
+    tree.nearestStepOf(id) !== undefined &&
+    first.instances.get(id)?.label === STEP_NOTE_LABEL
+      ? [id]
+      : []
+  );
+  if (notes.length > 0) {
+    accumulator.execute({
+      id: "instances.delete",
+      input: { instanceIds: notes },
+    });
   }
   // outermost first, in tree order: a nested step comes up with its parent's
   // children and is unwrapped in turn
