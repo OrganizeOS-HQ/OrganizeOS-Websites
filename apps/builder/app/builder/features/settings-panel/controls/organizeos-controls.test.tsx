@@ -1022,7 +1022,9 @@ describe("the Join Form's Form and State rows", () => {
       document.querySelectorAll('[role="option"]'),
       (option) => option.textContent
     );
-    expect(options).toEqual(["Join us", "New form"]);
+    // forms.json's seventh form is a site membership form (two-step forms):
+    // site forms first
+    expect(options).toEqual(["Home: Join us", "Join us", "New form"]);
     await userEvent.keyboard("{Escape}");
   });
 
