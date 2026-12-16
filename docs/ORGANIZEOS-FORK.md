@@ -2121,8 +2121,10 @@ phase 2b (RSVP) the RSVP Form. Design and plans are in the OrganizeOS repo
     children from the first that holds a Field through the one that holds
     the button, and the Terms line, in Form Step 1; the Error box stays out,
     after the steps. Form Step 2 follows with a copy of the button, keeping
-    the form's text, while step 1's reads "Next"; a Join Form's Password
-    Field moves to step 2, before its button. On a Signup Form, step 1 ends
+    the form's text, while step 1's reads "Next". Step 1 keeps the Email
+    Field (the first Field when none is keyed email); the other Fields move
+    to step 2, in order, then a Join Form's Password Field, before its
+    button, so One leaves Email first. On a Signup Form, step 1 ends
     with a line of text labelled "Step note" ("Your email is saved when you
     continue."), the designer's to edit; One deletes it. `step` is bound to a new
     variable, `formStep` (1), scoped to the root. One unwraps both steps in

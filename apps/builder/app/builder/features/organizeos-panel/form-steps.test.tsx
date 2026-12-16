@@ -188,14 +188,9 @@ const cards = [
     two: [
       "h2",
       {
-        "Step 1": [
-          "Field:email",
-          "Field:first_name",
-          "Button:Next",
-          "Step note",
-        ],
+        "Step 1": ["Field:email", "Button:Next", "Step note"],
       },
-      { "Step 2": ["Button:Sign up"] },
+      { "Step 2": ["Field:first_name", "Button:Sign up"] },
       "Error",
     ],
     one: ["h2", "Field:email", "Field:first_name", "Button:Sign up", "Error"],
@@ -215,21 +210,18 @@ const cards = [
     template: () => organizeosTemplates.SignupFormCard.template,
     two: [
       {
-        "Step 1": [
-          "Field:first_name",
-          "Field:last_name",
-          "Field:email",
-          "Button:Next",
-          "Step note",
-        ],
+        "Step 1": ["Field:email", "Button:Next", "Step note"],
       },
-      { "Step 2": ["Button:Sign up"] },
+      {
+        "Step 2": ["Field:first_name", "Field:last_name", "Button:Sign up"],
+      },
       "Error",
     ],
+    // One keeps the order the steps had: Email first
     one: [
+      "Field:email",
       "Field:first_name",
       "Field:last_name",
-      "Field:email",
       "Button:Sign up",
       "Error",
     ],
@@ -239,15 +231,15 @@ const cards = [
     template: () => organizeosTemplates.JoinForm.template,
     two: [
       {
-        "Step 1": ["Field:name", "Field:email", "Button:Next", "TermsLine"],
+        "Step 1": ["Field:email", "Button:Next", "TermsLine"],
       },
-      { "Step 2": ["PasswordField", "Button:Join"] },
+      { "Step 2": ["Field:name", "PasswordField", "Button:Join"] },
       "Error",
     ],
     one: [
-      "Field:name",
       "Field:email",
       "TermsLine",
+      "Field:name",
       "PasswordField",
       "Button:Join",
       "Error",
@@ -332,12 +324,11 @@ describe("setFormSteps", () => {
           "Field:email",
           "Divider",
           "Text",
-          "Field:phone",
           "Button:Next",
           "Step note",
         ],
       },
-      { "Step 2": ["Button:Send"] },
+      { "Step 2": ["Field:phone", "Button:Send"] },
       "Text",
     ]);
     await setFormSteps(rootId, 1);
@@ -381,6 +372,23 @@ describe("setFormSteps", () => {
     expect(notes()).toHaveLength(0);
   });
 
+  test("Two keeps the first Field on step 1 when none is keyed email", async () => {
+    const rootId = place(
+      <organizeos.SignupForm>
+        <$.Box ws:label="Form Content">
+          <organizeos.Field field="first_name" />
+          <organizeos.Field field="phone" />
+          <organizeos.SubmitButton>Send</organizeos.SubmitButton>
+        </$.Box>
+      </organizeos.SignupForm>
+    );
+    await setFormSteps(rootId, 2);
+    expect(contentOf(rootId)).toEqual([
+      { "Step 1": ["Field:first_name", "Button:Next", "Step note"] },
+      { "Step 2": ["Field:phone", "Button:Send"] },
+    ]);
+  });
+
   test("Two on a two-step root changes nothing; on a root with a lone Form Step it unwraps first", async () => {
     const rootId = place(withDesignerParts());
     await setFormSteps(rootId, 2);
@@ -418,7 +426,6 @@ describe("setFormSteps", () => {
       "Field:email",
       "Divider",
       "Text",
-      "Field:phone",
       "Button:Next",
       "Text",
     ]);
@@ -511,6 +518,13 @@ describe("the Fields list on a two-step root", () => {
       </organizeos.SignupForm>
     );
     await setFormSteps(rootId, 2);
+    // Two leaves Email alone on step 1: these tests start from every Field
+    // on step 1
+    for (const key of keys) {
+      if (key !== "email") {
+        await moveSiteFieldToStep(rootId, key, 1);
+      }
+    }
     return rootId;
   };
 
@@ -640,10 +654,11 @@ describe("the Fields list on a two-step root", () => {
       </$.Body>
     );
     expect(fieldsDifferElsewhere("a")).toBe(false);
+    // Two puts Phone on step 2
     await setFormSteps("b", 2);
-    expect(fieldsDifferElsewhere("a")).toBe(false);
-    await moveSiteFieldToStep("b", "phone", 2);
     expect(fieldsDifferElsewhere("a")).toBe(true);
+    await moveSiteFieldToStep("b", "phone", 1);
+    expect(fieldsDifferElsewhere("a")).toBe(false);
   });
 
   test("a Form change to a CRM form unwraps in the same write", async () => {
@@ -685,9 +700,9 @@ describe("the Fields list on a two-step root", () => {
     await restoreJoinPart(rootId, "terms");
     expect(contentOf(rootId)).toEqual([
       {
-        "Step 1": ["Field:name", "Field:email", "Button:Next", "TermsLine"],
+        "Step 1": ["Field:email", "Button:Next", "TermsLine"],
       },
-      { "Step 2": ["PasswordField", "Button:Join"] },
+      { "Step 2": ["Field:name", "PasswordField", "Button:Join"] },
       "Error",
     ]);
   });

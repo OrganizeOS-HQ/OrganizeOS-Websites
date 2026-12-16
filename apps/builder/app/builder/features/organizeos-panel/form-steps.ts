@@ -133,8 +133,9 @@ const indexIn = (
  * Terms line, with every element between them; the Error box stays out,
  * directly after the two steps, so it shows on either. Form Step 2 follows
  * with a copy of the button, which keeps the form's own text; step 1's
- * button reads "Next". A Join Form's Password Field moves to step 2, before
- * its button. On a Signup Form, step 1 ends with the step note. `step` is bound to a new variable, `formStep` (1), scoped to
+ * button reads "Next". Step 1 keeps the Email Field (the first Field when
+ * none is keyed email); the other Fields move to step 2, in order, then a
+ * Join Form's Password Field, before its button. On a Signup Form, step 1 ends with the step note. `step` is bound to a new variable, `formStep` (1), scoped to
  * the root. A two-step root is left as it is; Form Steps of another shape
  * are unwrapped first.
  */
@@ -266,13 +267,28 @@ export const wrapFormStepsMutable = (
       context: { allowLegacyContentModelWarnings: true },
     });
   }
-  if (password !== undefined) {
+  // Step 1 keeps Email (the first Field when none is keyed email); every
+  // other Field goes to step 2, in order, before a Join Form's Password
+  // Field and the button (owner answer, 2026-12-16)
+  const keyOf = (fieldId: Instance["id"]) =>
+    [...props.values()].find(
+      (prop) => prop.instanceId === fieldId && prop.name === "field"
+    )?.value;
+  const emails = fields.filter((id) => keyOf(id) === "email");
+  const kept = new Set(emails.length > 0 ? emails : fields.slice(0, 1));
+  const toStepTwo = [
+    ...fields.filter((id) => kept.has(id) === false),
+    ...(password === undefined ? [] : [password]),
+  ];
+  if (toStepTwo.length > 0) {
     accumulator.execute({
       id: "instances.move",
       input: {
-        moves: [
-          { instanceId: password, parentInstanceId: stepTwo, insertIndex: 0 },
-        ],
+        moves: toStepTwo.map((instanceId, index) => ({
+          instanceId,
+          parentInstanceId: stepTwo,
+          insertIndex: index,
+        })),
       },
     });
   }

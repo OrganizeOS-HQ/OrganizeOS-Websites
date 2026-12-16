@@ -384,7 +384,7 @@ describe("the Steps and Show rows", () => {
 });
 
 describe("the Fields list on a two-step root", () => {
-  test("a two-step Join Form reads Full name, Email, Terms (lock), Step 2, Password (lock)", async () => {
+  test("a two-step Join Form reads Email, Terms (lock), Step 2, Full name, Password (lock)", async () => {
     getFormsCatalog.mockResolvedValue({
       ok: true,
       value: {
@@ -429,10 +429,10 @@ describe("the Fields list on a two-step root", () => {
           }`
     );
     expect(rows).toEqual([
-      "Full name (lock)",
       "Email (lock)",
       "Terms (lock)",
       "Step 2",
+      "Full name (lock)",
       "Password (lock)",
     ]);
     // the divider is no drag handle
