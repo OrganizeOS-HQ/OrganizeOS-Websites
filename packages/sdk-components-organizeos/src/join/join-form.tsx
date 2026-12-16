@@ -345,6 +345,7 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
     useShareCodeCarrier({ rootRef: formRef, renderer });
     const honeypotRef = useRef<HTMLInputElement>(null);
     const steps = useFormSteps({ renderer, parts, step: stepProp, formRef });
+    const shownStep = steps.current;
     // Two steps take a site form: never a CRM form.
     const stepsAllowed = resolution.site && resolution.formId !== undefined;
 
@@ -532,7 +533,7 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
         site: resolution.site,
         fieldErrors,
         state: current,
-        step: steps.current,
+        step: shownStep,
       }),
       [
         register,
@@ -540,7 +541,7 @@ export const JoinForm = forwardRef<ElementRef<"form">, JoinFormProps>(
         resolution.site,
         fieldErrors,
         current,
-        steps.current,
+        shownStep,
       ]
     );
 

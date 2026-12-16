@@ -299,6 +299,7 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
     useShareCodeCarrier({ rootRef: formRef, renderer });
     const honeypotRef = useRef<HTMLInputElement>(null);
     const steps = useFormSteps({ renderer, parts, step: stepProp, formRef });
+    const shownStep = steps.current;
 
     // The current state follows the state prop (the bound variable, or the
     // design-time selector on the canvas) and moves on with a submission, so
@@ -473,7 +474,7 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
         site: resolution.site,
         fieldErrors,
         state: current,
-        step: steps.current,
+        step: shownStep,
       }),
       [
         register,
@@ -481,7 +482,7 @@ export const SignupForm = forwardRef<ElementRef<"form">, SignupFormProps>(
         resolution.site,
         fieldErrors,
         current,
-        steps.current,
+        shownStep,
       ]
     );
 
