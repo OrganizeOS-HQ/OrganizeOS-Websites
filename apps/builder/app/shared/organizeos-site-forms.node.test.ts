@@ -594,3 +594,43 @@ describe("agreeFormRoots", () => {
     }
   );
 });
+
+// Characterization, written before the two-step forms and passing before and
+// after them: a one-step build stages the same bytes.
+describe("a one-step build's F5 body", () => {
+  test("is byte for byte today's", () => {
+    const data = build(
+      [
+        { id: "body", children: ["root", "join"] },
+        { id: "root", component: form, children: ["wrap", "f2"] },
+        { id: "wrap", children: ["f0", "f1"] },
+        { id: "f0", component: field },
+        { id: "f1", component: field },
+        { id: "f2", component: field },
+        { id: "join", component: joinForm, children: ["j0", "j1"] },
+        { id: "j0", component: field },
+        { id: "j1", component: field },
+      ],
+      [
+        ["root", SITE_FORM_PROP, "string", "contact-signup"],
+        ["root", "record", "string", FORM],
+        ["f0", "field", "string", "first_name"],
+        ["f1", "field", "string", "email"],
+        ["f1", "required", "boolean", true],
+        ["f2", "field", "string", "phone"],
+        ["join", SITE_FORM_PROP, "string", "membership"],
+        ["join", "record", "string", OTHER],
+        ["j0", "field", "string", "name"],
+        ["j0", "required", "boolean", true],
+        ["j1", "field", "string", "email"],
+      ]
+    );
+    const agreed = agreeFormRoots(roots(collectFormRoots(data)));
+    if (agreed.ok === false) {
+      throw new Error("refused");
+    }
+    expect(JSON.stringify({ forms: agreed.forms })).toBe(
+      `{"forms":[{"formId":"${FORM}","fields":[{"key":"first_name","required":false},{"key":"email","required":true},{"key":"phone","required":false}]},{"formId":"${OTHER}","fields":[{"key":"name","required":true},{"key":"email","required":false}]}]}`
+    );
+  });
+});
