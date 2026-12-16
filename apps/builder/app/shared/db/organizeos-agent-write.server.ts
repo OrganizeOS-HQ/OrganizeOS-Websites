@@ -31,6 +31,7 @@ import { camelCaseProperty } from "@webstudio-is/css-data";
 import type { AppContext } from "@webstudio-is/trpc-interface/index.server";
 import {
   getPagePath,
+  ROOT_INSTANCE_ID,
   instances as instancesSchema,
   pages as pagesSchema,
   props as propsSchema,
@@ -39,6 +40,7 @@ import {
   styles as stylesSchema,
   type Instance,
   type Prop,
+  type StyleDecl,
 } from "@webstudio-is/sdk";
 import { commitBuildTransactions } from "~/services/api-build.server";
 import {
@@ -59,10 +61,14 @@ import {
   type AgentFailure,
   type AgentWriteCommon,
 } from "./organizeos-agent-contract.server";
-import { prepareAgentFragment } from "./organizeos-agent-fragment.server";
+import {
+  prepareAgentFragment,
+  type AgentExistingToken,
+} from "./organizeos-agent-fragment.server";
 import {
   AGENT_WRITABLE_NAMESPACES,
   filterAgentPayload,
+  type AgentAttachOption,
   type AgentSnapshotContent,
   type AgentWriteTool,
 } from "./organizeos-agent-payload.server";
@@ -70,7 +76,9 @@ import {
   AGENT_CHILDLESS_HOLDERS,
   AGENT_PLAIN_PROP_TYPES,
   AGENT_TRANSACTION_PREFIX,
+  IMAGE_FIX_BLOCKERS,
   IMAGE_HOLDER,
+  IMAGE_WIDTH_PROPERTIES,
   attributeAllowed,
   attributeValueAllowed,
   expectedAttributeType,
@@ -90,13 +98,21 @@ import {
   prepareSnapshot,
   readSnapshotContent,
   readSnapshotAgentIds,
+  readSnapshotDetachBasis,
   readSnapshotKeys,
   settleSnapshot,
   snapshotClientOf,
   type AgentSnapshotClient,
+  type AgentSnapshotDetachBasis,
 } from "./organizeos-agent-snapshot.server";
-import { stylePropertyAllowed } from "./organizeos-agent-styles.server";
-import { parseAgentDeclarations } from "./organizeos-agent-styles.server";
+import {
+  declaresImageWidth,
+  isFitContent,
+  parseAgentDeclarations,
+  triggersImageFix,
+  stylePropertyAllowed,
+  tokenAttachable,
+} from "./organizeos-agent-styles.server";
 import { readLiveProjectId } from "./organizeos-agent.server";
 
 export type AgentWriteOperation = AgentWriteTool;
@@ -198,6 +214,63 @@ const propsOf = (state: BuilderState, instanceId: string) => {
   return byName;
 };
 
+/** Each style source's declarations, indexed once per build. */
+const stylesBySource = (state: BuilderState) => {
+  const index = new Map<string, StyleDecl[]>();
+  for (const style of state.styles?.values() ?? []) {
+    const list = index.get(style.styleSourceId) ?? [];
+    list.push(style);
+    index.set(style.styleSourceId, list);
+  }
+  return index;
+};
+
+/**
+ * The project's tokens by name, for the insert's class step (token reuse
+ * plan, A1-6): the id only when the name is unique, and whether the token
+ * may be attached and sets an image's width, each computed only for a name
+ * the insert reads (plan amendment P8).
+ */
+const existingTokensOf = (
+  agent: AgentBuild
+): ReadonlyMap<string, AgentExistingToken> => {
+  const idsByName = new Map<string, string[]>();
+  for (const source of agent.state.styleSources?.values() ?? []) {
+    if (source.type === "token") {
+      idsByName.set(source.name, [
+        ...(idsByName.get(source.name) ?? []),
+        source.id,
+      ]);
+    }
+  }
+  let index: Map<string, StyleDecl[]> | undefined;
+  const stylesOf = (id: string) => {
+    index ??= stylesBySource(agent.state);
+    return index.get(id) ?? [];
+  };
+  const tokens = new Map<string, AgentExistingToken>();
+  for (const [name, ids] of idsByName) {
+    const id = ids.length === 1 ? ids[0] : undefined;
+    let attachable: boolean | undefined;
+    let setsImageWidth: boolean | undefined;
+    tokens.set(name, {
+      id,
+      get attachable() {
+        attachable ??=
+          id !== undefined &&
+          tokenAttachable(id, stylesOf(id), agent.imageAssetIds);
+        return attachable;
+      },
+      get setsImageWidth() {
+        setsImageWidth ??=
+          id !== undefined && declaresImageWidth(new Set([id]), stylesOf(id));
+        return setsImageWidth;
+      },
+    });
+  }
+  return tokens;
+};
+
 // --- the tool's input -------------------------------------------------------
 
 type Plan = {
@@ -207,6 +280,7 @@ type Plan = {
     textTargetId?: string;
     styleTargetId?: string;
     duplicateSourceId?: string;
+    attach?: AgentAttachOption;
   };
   /** A last check of the filtered state before anything is committed. */
   expect?: (after: BuilderState) => AgentRefusal | undefined;
@@ -215,6 +289,12 @@ type Plan = {
    * before the filter judges it; the filter still judges what is committed.
    */
   tidy?: (payload: BuilderPatchChange[]) => BuilderPatchChange[];
+  /**
+   * Patches the planner adds to the runtime's payload (set_styles' image fix
+   * taking its own width off), from the loaded build; the filter judges them
+   * with the rest.
+   */
+  extra?: BuilderPatchChange[];
   result: (operationResult: Record<string, unknown>) => Record<string, unknown>;
 };
 
@@ -380,12 +460,6 @@ const planInsertHtml = (
   if (isWithText(parent)) {
     return refused("parent_holds_text");
   }
-  const existingTokenNames = new Set<string>();
-  for (const source of state.styleSources?.values() ?? []) {
-    if (source.type === "token") {
-      existingTokenNames.add(source.name);
-    }
-  }
   const existingIdValues = new Set<string>();
   for (const prop of state.props?.values() ?? []) {
     if (prop.name === "id" && prop.type === "string") {
@@ -393,7 +467,7 @@ const planInsertHtml = (
     }
   }
   const prepared = prepareAgentFragment(args.html, {
-    existingTokenNames,
+    existingTokens: existingTokensOf(agent),
     breakpoints: state.breakpoints ?? new Map(),
     imageAssetIds: agent.imageAssetIds,
     existingIdValues,
@@ -445,6 +519,8 @@ const planInsertHtml = (
         droppedCount: fragment.droppedCount,
         droppedClassCount: fragment.droppedClassCount,
         skippedSelectorCount: fragment.skippedSelectorCount,
+        attachedTokenCount: fragment.attachedTokenCount,
+        droppedClassNames: fragment.droppedClassNames,
       };
     },
   });
@@ -616,11 +692,13 @@ const planSetStyles = (
       : { breakpoint: args.breakpointId }),
     ...(args.state === undefined ? {} : { state: args.state }),
   };
+  let removedCount = 0;
   const result = (operationResult: Record<string, unknown>) => ({
     elementId: element.id,
-    changedCount: Array.isArray(operationResult.styleKeys)
-      ? operationResult.styleKeys.length
-      : 0,
+    changedCount:
+      (Array.isArray(operationResult.styleKeys)
+        ? operationResult.styleKeys.length
+        : 0) + removedCount,
   });
   if (args.remove !== undefined) {
     const deletions = [];
@@ -644,19 +722,114 @@ const planSetStyles = (
   if (parsed.ok === false) {
     return refused(parsed.reason, parsed.detail);
   }
+  const updates: Array<Record<string, unknown>> = parsed.declarations.map(
+    (declaration) => ({
+      ...target,
+      property: declaration.property,
+      value: declaration.value,
+      createLocalIfMissing: true,
+    })
+  );
+  // The image fix (token reuse plan, A1-6 with P2 and P3): an Image given a
+  // height (not auto) and no width, inline size, object fit or aspect ratio,
+  // in this write or in any source it wears, gets width: fit-content beside
+  // it, in the same operation, at the call's breakpoint and state. The fix
+  // already in its own local source, at another breakpoint or state, blocks
+  // nothing (review item 1).
+  const isImage = holderOf(element) === IMAGE_HOLDER;
+  const worn = agent.state.styleSourceSelections?.get(element.id)?.values ?? [];
+  const localId = worn.find(
+    (value) => agent.state.styleSources?.get(value)?.type === "local"
+  );
+  const written = (properties: ReadonlySet<string>) =>
+    parsed.declarations.some((declaration) =>
+      properties.has(declaration.property)
+    );
+  if (
+    isImage &&
+    parsed.declarations.some((declaration) =>
+      triggersImageFix(declaration.property, declaration.value)
+    ) &&
+    written(IMAGE_FIX_BLOCKERS) === false &&
+    declaresImageWidth(
+      new Set(worn),
+      agent.state.styles?.values() ?? [],
+      localId
+    ) === false
+  ) {
+    updates.push({
+      ...target,
+      property: "width",
+      value: { type: "keyword", value: "fit-content" },
+      createLocalIfMissing: true,
+    });
+  }
+  // A crop written later (object-fit or aspect-ratio, review item 4) takes the
+  // fix off at that breakpoint and state: only width: fit-content, only in
+  // the image's own local source, and not when the call writes a width.
+  const extra: BuilderPatchChange[] = [];
+  if (
+    isImage &&
+    localId !== undefined &&
+    written(new Set(["objectFit", "aspectRatio"])) &&
+    written(IMAGE_WIDTH_PROPERTIES) === false
+  ) {
+    const breakpointId = args.breakpointId ?? baseBreakpointIdOf(agent);
+    for (const [key, style] of agent.state.styles ?? []) {
+      if (
+        style.styleSourceId === localId &&
+        style.property === "width" &&
+        style.breakpointId === breakpointId &&
+        style.state === args.state &&
+        isFitContent(style.value)
+      ) {
+        extra.push({
+          namespace: "styles",
+          patches: [{ op: "remove", path: [key] }],
+        } as BuilderPatchChange);
+      }
+    }
+    removedCount = extra.length;
+  }
   return planned({
     operationId: "styles.updateDeclarations",
-    input: {
-      updates: parsed.declarations.map((declaration) => ({
-        ...target,
-        property: declaration.property,
-        value: declaration.value,
-        createLocalIfMissing: true,
-      })),
-    },
+    input: { updates },
     filter: { styleTargetId: element.id },
+    ...(extra.length > 0 ? { extra } : {}),
     result,
   });
+};
+
+/** The breakpoint the runtime writes to when a call names none. */
+const baseBreakpointIdOf = (agent: AgentBuild) =>
+  [...(agent.state.breakpoints?.values() ?? [])].find(
+    (breakpoint) =>
+      breakpoint.condition === undefined &&
+      breakpoint.minWidth === undefined &&
+      breakpoint.maxWidth === undefined
+  )?.id ?? "base";
+
+/** The runtime's payload with the planner's extra patches after it. */
+const withExtra = (
+  payload: BuilderPatchChange[],
+  extra: readonly BuilderPatchChange[] | undefined
+): BuilderPatchChange[] => {
+  if (extra === undefined || extra.length === 0) {
+    return payload;
+  }
+  const merged = payload.map((change) => ({
+    ...change,
+    patches: [...change.patches],
+  })) as BuilderPatchChange[];
+  for (const change of extra) {
+    const existing = merged.find((item) => item.namespace === change.namespace);
+    if (existing === undefined) {
+      merged.push(structuredClone(change));
+    } else {
+      existing.patches.push(...(structuredClone(change.patches) as never[]));
+    }
+  }
+  return merged;
 };
 
 const planMove = (
@@ -744,9 +917,144 @@ const planDelete = (
   });
 };
 
+/**
+ * Whether the snapshot is live for a detach (D1): settle answered true and
+ * the row holds this attempt's build, version and last transaction id.
+ */
+type DetachBasis = AgentSnapshotDetachBasis | undefined;
+
+const planAttachToken = (
+  agent: AgentBuild,
+  args: AgentArgs["website_attach_token"],
+  basis: DetachBasis
+): Planned => {
+  const { state } = agent;
+  const detach = args.detach === true;
+  const token = state.styleSources?.get(args.tokenId);
+  if (token?.type !== "token") {
+    return notFound;
+  }
+  // R-A4, in this order per element: a page's root or :root, then on the
+  // page, then data, then code
+  const elements: Instance[] = [];
+  for (const elementId of args.elementIds) {
+    if (elementId === ROOT_INSTANCE_ID || isPageRoot(agent, elementId)) {
+      return refused("root_style_not_allowed");
+    }
+    const element = instanceOnPage(agent, args.pageId, elementId);
+    if (element === undefined) {
+      return notFound;
+    }
+    if (holdsData(element, state)) {
+      return refused("element_holds_data");
+    }
+    if (holdsCode(element)) {
+      return refused("element_holds_code");
+    }
+    elements.push(element);
+  }
+  if (
+    detach === false &&
+    tokenAttachable(
+      args.tokenId,
+      state.styles?.values() ?? [],
+      agent.imageAssetIds
+    ) === false
+  ) {
+    return refused("token_not_allowed", args.tokenId);
+  }
+  // D2 and D4: a detach only from an element the AI tools added since a
+  // person last changed the draft, or one they put this token on since then;
+  // every named element, before the no-op, the first that fails named
+  const detachable = new Map<string, "any" | ReadonlySet<string>>();
+  if (detach) {
+    for (const element of elements) {
+      let qualifies: "any" | ReadonlySet<string> | undefined;
+      if (basis !== undefined) {
+        if (basis.instances.has(element.id) === false) {
+          // clause one: the AI tools added the element since then
+          qualifies = "any";
+        } else if (basis.styleSourceSelections.size > 0) {
+          // clause two: the element was there, and its record then (none
+          // means no styles) did not hold this token. A record whose values
+          // is not a list qualifies nothing, and an empty selections column
+          // reads as one that cannot be told from a wiped one (review item 2)
+          const record = basis.styleSourceSelections.get(element.id);
+          if (
+            record === undefined ||
+            (Array.isArray(record.values) &&
+              record.values.includes(args.tokenId) === false)
+          ) {
+            qualifies = new Set([args.tokenId]);
+          }
+        }
+      }
+      if (qualifies === undefined) {
+        return refused("token_not_detachable", element.id);
+      }
+      detachable.set(element.id, qualifies);
+    }
+  }
+  const wears = (element: Instance) =>
+    state.styleSourceSelections
+      ?.get(element.id)
+      ?.values.includes(args.tokenId) === true;
+  const expected = new Set(
+    elements
+      .filter((element) => wears(element) === detach)
+      .map((element) => element.id)
+  );
+  return planned({
+    operationId: detach ? "designTokens.detach" : "designTokens.attach",
+    input: detach
+      ? { designTokenId: args.tokenId, instanceIds: args.elementIds }
+      : {
+          designTokenId: args.tokenId,
+          instanceIds: args.elementIds,
+          position: "before-local",
+        },
+    filter: {
+      attach: {
+        tokenId: args.tokenId,
+        targetIds: new Set(args.elementIds),
+        detach,
+        ...(detach ? { detachable } : {}),
+      },
+    },
+    // exactly the expected elements' selections changed, nothing else
+    expect: (after) => {
+      const changed = new Set<string>();
+      const ids = new Set([
+        ...(state.styleSourceSelections?.keys() ?? []),
+        ...(after.styleSourceSelections?.keys() ?? []),
+      ]);
+      for (const id of ids) {
+        if (
+          JSON.stringify(state.styleSourceSelections?.get(id)) !==
+          JSON.stringify(after.styleSourceSelections?.get(id))
+        ) {
+          changed.add(id);
+        }
+      }
+      return changed.size === expected.size &&
+        [...changed].every((id) => expected.has(id))
+        ? undefined
+        : { reason: "change_not_allowed", detail: "styleSourceSelections" };
+    },
+    result: () => ({
+      elementIds: args.elementIds,
+      changedCount: expected.size,
+    }),
+  });
+};
+
 const planWrite = (
   agent: AgentBuild,
-  request: Exclude<AgentWriteRequest, { operation: "website_restore_snapshot" }>
+  request: Exclude<
+    AgentWriteRequest,
+    { operation: "website_restore_snapshot" }
+  >,
+  basis: DetachBasis
 ): Planned => {
   switch (request.operation) {
     case "website_create_page":
@@ -767,6 +1075,8 @@ const planWrite = (
       return planDuplicate(agent, request.args);
     case "website_delete_element":
       return planDelete(agent, request.args);
+    case "website_attach_token":
+      return planAttachToken(agent, request.args, basis);
   }
 };
 
@@ -876,6 +1186,7 @@ const commitThroughFilters = async ({
     textTargetId: options.textTargetId,
     styleTargetId: options.styleTargetId,
     duplicateSourceId: options.duplicateSourceId,
+    attach: options.attach,
   });
   if (filtered.ok === false) {
     return { status: "refused", refusal: filtered.refusal };
@@ -995,6 +1306,48 @@ const busyNow = async (
   savedByAgent(agent, await readSnapshotAgentIds(client, agent.projectId)) ===
     false;
 
+/**
+ * The snapshot row a detach is judged against, only while it is live: settle
+ * answered true and the row holds this build at its version and last
+ * transaction id (the test website_restore_snapshot uses). Else undefined,
+ * and no element qualifies.
+ */
+const detachBasisOf = async (
+  client: AgentSnapshotClient,
+  agent: AgentBuild
+): Promise<DetachBasis | "moved"> => {
+  const settled = await settleSnapshot(client, agent.projectId);
+  const basis = await readSnapshotDetachBasis(client, agent.projectId);
+  if (
+    basis !== undefined &&
+    basis.buildId === agent.buildId &&
+    basis.agentVersion !== null &&
+    basis.agentVersion > agent.version
+  ) {
+    // another agent write committed after this attempt loaded the build
+    return "moved";
+  }
+  if (
+    settled === false ||
+    basis === undefined ||
+    basis.buildId !== agent.buildId ||
+    basis.agentVersion === null ||
+    basis.agentVersion !== agent.version ||
+    basis.agentTransactionId !== agent.lastTransactionId
+  ) {
+    return;
+  }
+  // a snapshot of this build holds its home page's root, which no agent
+  // write removes: an instances list without it is not one (review item 2)
+  const homeRootId = agent.state.pages?.pages.get(
+    agent.state.pages.homePageId
+  )?.rootInstanceId;
+  if (homeRootId === undefined || basis.instances.has(homeRootId) === false) {
+    return;
+  }
+  return basis;
+};
+
 // --- writes -------------------------------------------------------------------
 
 const runToolWrite = async (
@@ -1015,7 +1368,21 @@ const runToolWrite = async (
     if (await busyNow(client, agent, deps.now())) {
       return busy;
     }
-    const prepared = planWrite(agent, request);
+    // D1: a detach reads, on every attempt, whether the snapshot is live and
+    // what the draft held when a person last changed it; nothing else does
+    let basis: DetachBasis;
+    if (
+      request.operation === "website_attach_token" &&
+      request.args.detach === true
+    ) {
+      const read = await detachBasisOf(client, agent);
+      if (read === "moved" && attempt < MAX_ATTEMPTS - 1) {
+        continue;
+      }
+      // after the last attempt a row still ahead qualifies nothing
+      basis = read === "moved" ? undefined : read;
+    }
+    const prepared = planWrite(agent, request, basis);
     if (prepared.ok === false) {
       return prepared;
     }
@@ -1026,8 +1393,9 @@ const runToolWrite = async (
     }
     const { mutation } = ran;
     if (
-      mutation.noop === true ||
-      mutation.payload.every((change) => change.patches.length === 0)
+      (plan.extra === undefined || plan.extra.length === 0) &&
+      (mutation.noop === true ||
+        mutation.payload.every((change) => change.patches.length === 0))
     ) {
       // nothing to commit, so nothing to snapshot
       return {
@@ -1045,7 +1413,10 @@ const runToolWrite = async (
       deps,
       agent,
       tool: request.operation,
-      payload: plan.tidy?.(mutation.payload) ?? mutation.payload,
+      payload: withExtra(
+        plan.tidy?.(mutation.payload) ?? mutation.payload,
+        plan.extra
+      ),
       options: plan.filter,
       expect: plan.expect,
       prepare: async (transactionId) =>

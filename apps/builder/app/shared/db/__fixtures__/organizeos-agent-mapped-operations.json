@@ -13,6 +13,20 @@
     "requiresAssets": false,
     "inputKeys": "cursor,filter,limit,verbose,withUsage"
   },
+  "designTokens.attach": {
+    "kind": "mutation",
+    "readNamespaces": "instances,styles,styleSources,styleSourceSelections",
+    "writeNamespaces": "styleSourceSelections",
+    "requiresAssets": false,
+    "inputKeys": "designTokenId,instanceIds,position"
+  },
+  "designTokens.detach": {
+    "kind": "mutation",
+    "readNamespaces": "instances,styles,styleSources,styleSourceSelections",
+    "writeNamespaces": "styleSourceSelections",
+    "requiresAssets": false,
+    "inputKeys": "designTokenId,instanceIds"
+  },
   "designTokens.list": {
     "kind": "read",
     "readNamespaces": "styles,styleSources,styleSourceSelections",

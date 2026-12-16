@@ -14,9 +14,11 @@ import type { BuilderState } from "@webstudio-is/project-build/state";
 import type { Instance, Prop } from "@webstudio-is/sdk";
 import { loadAgentFixture } from "./__fixtures__/organizeos-agent-fixture";
 import { prepareAgentFragment } from "./organizeos-agent-fragment.server";
+import { AGENT_ATTACH_ASSET_IMAGES } from "./organizeos-agent-styles.server";
 import {
   AGENT_WRITABLE_NAMESPACES,
   filterAgentPayload,
+  type AgentAttachOption,
   type AgentSnapshotContent,
   type AgentWriteTool,
 } from "./organizeos-agent-payload.server";
@@ -53,6 +55,7 @@ const filterAs = (
     styleTargetId?: string;
     duplicateSourceId?: string;
     restoreFrom?: AgentSnapshotContent;
+    attach?: AgentAttachOption;
   } = {}
 ) => {
   const fixture = loadAgentFixture();
@@ -65,6 +68,7 @@ const filterAs = (
     styleTargetId: extra.styleTargetId,
     duplicateSourceId: extra.duplicateSourceId,
     restoreFrom: extra.restoreFrom,
+    attach: extra.attach,
   });
   return result.ok ? "accepted" : result.refusal;
 };
@@ -1009,7 +1013,12 @@ describe("whole operations", () => {
     const prepared = prepareAgentFragment(
       '<style>.hero{padding:32px}@media (max-width: 767px){.hero{padding:16px}}</style><section class="hero"><h2>Join us</h2><p>Text <a href="/join-us">link</a></p><img src="asset:img1" alt="x"></section>',
       {
-        existingTokenNames: new Set(["brand"]),
+        existingTokens: new Map([
+          [
+            "brand",
+            { id: "brandToken", attachable: true, setsImageWidth: false },
+          ],
+        ]),
         breakpoints: fixture.state.breakpoints!,
         imageAssetIds: fixture.imageAssetIds,
         existingIdValues: new Set(),
@@ -1771,5 +1780,600 @@ describe("the adversarial review", () => {
       "accepted"
     );
     expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe("token reuse through the payload filter (plan 2026-12-09, A1-4, R-A4, D2, D3)", () => {
+  /**
+   * The fixture plus test-local tokens (the shared fixture JSON is not
+   * changed, so the outcome table does not move): urlToken loads an image
+   * from another host, assetToken one of the site's images, varToken a
+   * person's variable, rootVars custom properties, and a second brand.
+   */
+  const withTokens = () => {
+    const { state } = loadAgentFixture();
+    const token = (id: string, name: string) =>
+      state.styleSources!.set(id, { type: "token", id, name });
+    const style = (styleSourceId: string, property: string, value: unknown) =>
+      state.styles!.set(`${styleSourceId}:base:${property}:`, {
+        styleSourceId,
+        breakpointId: "base",
+        property: property as never,
+        value: value as never,
+      });
+    token("urlToken", "remote");
+    style("urlToken", "backgroundImage", {
+      type: "layers",
+      value: [
+        {
+          type: "image",
+          value: { type: "url", url: "https://x.example/a.png" },
+        },
+      ],
+    });
+    token("assetToken", "hero");
+    style("assetToken", "backgroundImage", {
+      type: "layers",
+      value: [{ type: "image", value: { type: "asset", value: "img1" } }],
+    });
+    token("varToken", "themed");
+    style("varToken", "backgroundImage", { type: "var", value: "bg" });
+    token("rootVars", "vars");
+    style("rootVars", "--brand-color", { type: "keyword", value: "navy" });
+    token("brandToken2", "brand");
+    state.styleSources!.set("headingLocal", {
+      type: "local",
+      id: "headingLocal",
+    });
+    state.styleSourceSelections!.set("heading", {
+      instanceId: "heading",
+      values: ["headingLocal"],
+    });
+    return state;
+  };
+  const attachOption = (
+    tokenId: string,
+    targetIds: string[],
+    extra: Partial<AgentAttachOption> = {}
+  ): AgentAttachOption => ({
+    tokenId,
+    targetIds: new Set(targetIds),
+    detach: false,
+    ...extra,
+  });
+  const attachAs = (
+    state: BuilderState,
+    payload: BuilderPatchChange[],
+    attach: AgentAttachOption | undefined
+  ) => filter(payload, "website_attach_token", { state, attach });
+  const attachRun = (
+    state: BuilderState,
+    tokenId: string,
+    instanceIds: string[]
+  ) =>
+    run(state, "designTokens.attach", {
+      designTokenId: tokenId,
+      instanceIds,
+      position: "before-local",
+    });
+  const selections = (patches: BuilderPatchChange["patches"]) => [
+    change("styleSourceSelections", patches),
+  ];
+  const refusedSelections = {
+    reason: "change_not_allowed",
+    detail: "styleSourceSelections",
+  };
+
+  describe("insert", () => {
+    test('the real insert of <p class="brand"> adds no styleSources or styles record for the token and is accepted', () => {
+      const fixture = loadAgentFixture();
+      const prepared = prepareAgentFragment('<p class="brand">x</p>', {
+        existingTokens: new Map([
+          [
+            "brand",
+            { id: "brandToken", attachable: true, setsImageWidth: false },
+          ],
+        ]),
+        breakpoints: fixture.state.breakpoints!,
+        imageAssetIds: fixture.imageAssetIds,
+        existingIdValues: new Set(),
+      });
+      if (prepared.ok === false) {
+        throw new Error(JSON.stringify(prepared.refusal));
+      }
+      const payload = run(fixture.state, "instances.insertFragment", {
+        parentInstanceId: "section",
+        fragment: prepared.value.fragment,
+        mode: "append",
+      });
+      const namespaces = payload
+        .filter((item) => item.patches.length > 0)
+        .map((item) => item.namespace);
+      expect(namespaces).not.toContain("styleSources");
+      expect(namespaces).not.toContain("styles");
+      const added = payload.find(
+        (item) => item.namespace === "styleSourceSelections"
+      )!.patches[0] as { value: { values: string[] } };
+      expect(added.value.values).toEqual(["brandToken"]);
+      expect(filter(payload, "website_insert_html")).toBe("accepted");
+    });
+
+    const insertSelecting = (tokenId: string) => [
+      change("instances", [
+        add(["n1"], div("n1", [{ type: "text", value: "x" }])),
+        add(["section", "children", 0], { type: "id", value: "n1" }),
+      ]),
+      change("styleSourceSelections", [
+        add(["n1"], { instanceId: "n1", values: [tokenId] }),
+      ]),
+    ];
+
+    test("a hand-built insert selecting urlToken on a created element is refused token_not_allowed", () => {
+      expect(
+        filter(insertSelecting("urlToken"), "website_insert_html", {
+          state: withTokens(),
+        })
+      ).toEqual({ reason: "token_not_allowed", detail: "urlToken" });
+    });
+
+    test("a hand-built insert selecting assetToken follows AGENT_ATTACH_ASSET_IMAGES", () => {
+      const accepted =
+        filter(insertSelecting("assetToken"), "website_insert_html", {
+          state: withTokens(),
+        }) === "accepted";
+      expect(accepted).toBe(AGENT_ATTACH_ASSET_IMAGES);
+    });
+
+    test("selecting brandToken on an existing element stays change_not_allowed", () => {
+      expect(
+        filter(
+          selections([
+            add(["heading"], { instanceId: "heading", values: ["brandToken"] }),
+          ]),
+          "website_insert_html"
+        )
+      ).toEqual(refusedSelections);
+    });
+  });
+
+  describe("attach, accepted", () => {
+    test("adds brandToken to heading before its local source", () => {
+      const state = withTokens();
+      const payload = attachRun(state, "brandToken", ["heading"]);
+      expect(
+        attachAs(state, payload, attachOption("brandToken", ["heading"]))
+      ).toBe("accepted");
+      const after = filterAgentPayload({
+        tool: "website_attach_token",
+        before: state,
+        payload,
+        imageAssetIds: new Set(["img1"]),
+        attach: attachOption("brandToken", ["heading"]),
+      });
+      expect(
+        after.ok && after.after.styleSourceSelections!.get("heading")
+      ).toEqual({
+        instanceId: "heading",
+        values: ["brandToken", "headingLocal"],
+      });
+    });
+
+    test("creates a selection for an element with none", () => {
+      const { state } = loadAgentFixture();
+      const payload = attachRun(state, "brandToken", ["para"]);
+      expect(
+        attachAs(state, payload, attachOption("brandToken", ["para"]))
+      ).toBe("accepted");
+    });
+
+    test("detaches brandToken from a qualifying section, leaving [sectionLocal]", () => {
+      const { state } = loadAgentFixture();
+      const payload = run(state, "designTokens.detach", {
+        designTokenId: "brandToken",
+        instanceIds: ["section"],
+      });
+      expect(
+        attachAs(
+          state,
+          payload,
+          attachOption("brandToken", ["section"], {
+            detach: true,
+            detachable: new Map([["section", "any"]]),
+          })
+        )
+      ).toBe("accepted");
+      expect(
+        attachAs(
+          state,
+          payload,
+          attachOption("brandToken", ["section"], {
+            detach: true,
+            detachable: new Map([["section", new Set(["brandToken"])]]),
+          })
+        )
+      ).toBe("accepted");
+    });
+
+    test("attaches assetToken as AGENT_ATTACH_ASSET_IMAGES says, and varToken", () => {
+      const state = withTokens();
+      const accepted =
+        attachAs(
+          state,
+          attachRun(state, "assetToken", ["heading"]),
+          attachOption("assetToken", ["heading"])
+        ) === "accepted";
+      expect(accepted).toBe(AGENT_ATTACH_ASSET_IMAGES);
+      expect(
+        attachAs(
+          state,
+          attachRun(state, "varToken", ["heading"]),
+          attachOption("varToken", ["heading"])
+        )
+      ).toBe("accepted");
+    });
+  });
+
+  describe("attach, refused", () => {
+    const heading = (values: string[]) =>
+      selections([replace(["heading", "values"], values)]);
+
+    test("without its option", () => {
+      const state = withTokens();
+      expect(
+        attachAs(state, attachRun(state, "brandToken", ["heading"]), undefined)
+      ).toEqual(refusedSelections);
+    });
+
+    test("another value moved", () => {
+      const state = withTokens();
+      state.styleSourceSelections!.set("heading", {
+        instanceId: "heading",
+        values: ["varToken", "headingLocal"],
+      });
+      expect(
+        attachAs(
+          state,
+          heading(["headingLocal", "brandToken", "varToken"]),
+          attachOption("brandToken", ["heading"])
+        )
+      ).toEqual(refusedSelections);
+    });
+
+    test("the token added twice", () => {
+      expect(
+        attachAs(
+          withTokens(),
+          heading(["brandToken", "brandToken", "headingLocal"]),
+          attachOption("brandToken", ["heading"])
+        )
+      ).toEqual(refusedSelections);
+    });
+
+    test("a second token added", () => {
+      expect(
+        attachAs(
+          withTokens(),
+          heading(["brandToken", "varToken", "headingLocal"]),
+          attachOption("brandToken", ["heading"])
+        )
+      ).toEqual(refusedSelections);
+    });
+
+    test("a local source added", () => {
+      expect(
+        attachAs(
+          withTokens(),
+          [
+            change("styleSources", [add(["l9"], { type: "local", id: "l9" })]),
+            ...heading(["brandToken", "headingLocal", "l9"]),
+          ],
+          attachOption("brandToken", ["heading"])
+        )
+      ).toEqual({ reason: "change_not_allowed", detail: "styleSources" });
+      expect(
+        attachAs(
+          withTokens(),
+          heading(["brandToken", "headingLocal", "sectionLocal"]),
+          attachOption("brandToken", ["heading"])
+        )
+      ).toEqual(refusedSelections);
+    });
+
+    test("an element not named", () => {
+      const state = withTokens();
+      expect(
+        attachAs(
+          state,
+          attachRun(state, "brandToken", ["heading", "para"]),
+          attachOption("brandToken", ["heading"])
+        )
+      ).toEqual(refusedSelections);
+    });
+
+    test("a selection record deleted", () => {
+      expect(
+        attachAs(
+          withTokens(),
+          selections([remove(["heading"])]),
+          attachOption("brandToken", ["heading"], {
+            detach: true,
+            detachable: new Map([["heading", "any"]]),
+          })
+        )
+      ).toEqual(refusedSelections);
+    });
+
+    test("a styles, styleSources (even renaming the token), props, instances or pages change", () => {
+      const state = withTokens();
+      const attach = attachOption("brandToken", ["heading"]);
+      const real = attachRun(state, "brandToken", ["heading"]);
+      const cases: Array<[BuilderPatchChange, string]> = [
+        [
+          change("styles", [
+            add(["brandToken:base:color:"], {
+              styleSourceId: "brandToken",
+              breakpointId: "base",
+              property: "color",
+              value: { type: "keyword", value: "red" },
+            }),
+          ]),
+          "styles",
+        ],
+        [
+          change("styleSources", [replace(["brandToken", "name"], "brand3")]),
+          "styleSources",
+        ],
+        [
+          change("props", [
+            add(["p9"], {
+              id: "p9",
+              instanceId: "heading",
+              name: "title",
+              type: "string",
+              value: "x",
+            }),
+          ]),
+          "props",
+        ],
+        [
+          change("instances", [
+            replace(["heading", "children"], [{ type: "text", value: "y" }]),
+          ]),
+          "instances",
+        ],
+        [
+          change("pages", [replace(["pages", "home", "name"], "Home 2")]),
+          "pages",
+        ],
+      ];
+      for (const [extra, namespace] of cases) {
+        expect(attachAs(state, [...real, extra], attach), namespace).toEqual({
+          reason: "change_not_allowed",
+          detail: namespace,
+        });
+      }
+    });
+
+    test(":root's selection", () => {
+      expect(
+        attachAs(
+          withTokens(),
+          selections([
+            add([":root"], { instanceId: ":root", values: ["brandToken"] }),
+          ]),
+          attachOption("brandToken", [":root"])
+        )
+      ).toEqual({ reason: "root_style_not_allowed" });
+    });
+
+    test("a page root's selection, with rootVars (R-A4: a token of custom properties never reaches a page's root)", () => {
+      const state = withTokens();
+      expect(
+        attachAs(
+          state,
+          attachRun(state, "rootVars", ["homeBody"]),
+          attachOption("rootVars", ["homeBody"])
+        )
+      ).toEqual({ reason: "root_style_not_allowed" });
+    });
+
+    test("a target holding data, and one holding code", () => {
+      const state = withTokens();
+      expect(
+        attachAs(
+          state,
+          attachRun(state, "brandToken", ["signup"]),
+          attachOption("brandToken", ["signup"])
+        )
+      ).toEqual({ reason: "element_holds_data" });
+      expect(
+        attachAs(
+          state,
+          attachRun(state, "brandToken", ["embed"]),
+          attachOption("brandToken", ["embed"])
+        )
+      ).toEqual({ reason: "element_holds_code" });
+    });
+
+    test("urlToken is refused token_not_allowed with its id", () => {
+      const state = withTokens();
+      expect(
+        attachAs(
+          state,
+          attachRun(state, "urlToken", ["heading"]),
+          attachOption("urlToken", ["heading"])
+        )
+      ).toEqual({ reason: "token_not_allowed", detail: "urlToken" });
+    });
+
+    test("a detach that also reorders", () => {
+      const state = withTokens();
+      state.styleSourceSelections!.set("heading", {
+        instanceId: "heading",
+        values: ["varToken", "brandToken", "headingLocal"],
+      });
+      expect(
+        attachAs(
+          state,
+          heading(["headingLocal", "varToken"]),
+          attachOption("brandToken", ["heading"], {
+            detach: true,
+            detachable: new Map([["heading", "any"]]),
+          })
+        )
+      ).toEqual(refusedSelections);
+    });
+
+    test("a detach that leaves the token once (an element wearing it twice)", () => {
+      const state = withTokens();
+      state.styleSourceSelections!.set("heading", {
+        instanceId: "heading",
+        values: ["brandToken", "brandToken", "headingLocal"],
+      });
+      const payload = run(state, "designTokens.detach", {
+        designTokenId: "brandToken",
+        instanceIds: ["heading"],
+      });
+      expect(
+        attachAs(
+          state,
+          payload,
+          attachOption("brandToken", ["heading"], {
+            detach: true,
+            detachable: new Map([["heading", "any"]]),
+          })
+        )
+      ).toEqual(refusedSelections);
+    });
+  });
+
+  describe("detach, narrowed (D2, D3)", () => {
+    const detachSection = () => {
+      const { state } = loadAgentFixture();
+      return {
+        state,
+        payload: run(state, "designTokens.detach", {
+          designTokenId: "brandToken",
+          instanceIds: ["section"],
+        }),
+      };
+    };
+
+    test("a detach with the detachable field absent refuses everything", () => {
+      const { state, payload } = detachSection();
+      expect(
+        attachAs(
+          state,
+          payload,
+          attachOption("brandToken", ["section"], { detach: true })
+        )
+      ).toEqual({ reason: "token_not_detachable", detail: "section" });
+    });
+
+    test("an element missing from detachable is refused with its id", () => {
+      const { state, payload } = detachSection();
+      expect(
+        attachAs(
+          state,
+          payload,
+          attachOption("brandToken", ["section"], {
+            detach: true,
+            detachable: new Map([["heading", "any"]]),
+          })
+        )
+      ).toEqual({ reason: "token_not_detachable", detail: "section" });
+    });
+
+    test("an element that qualifies only for another token is refused", () => {
+      const { state, payload } = detachSection();
+      expect(
+        attachAs(
+          state,
+          payload,
+          attachOption("brandToken", ["section"], {
+            detach: true,
+            detachable: new Map([["section", new Set(["otherToken"])]]),
+          })
+        )
+      ).toEqual({ reason: "token_not_detachable", detail: "section" });
+    });
+
+    test("an attach on a snapshot element needs no detachable entry", () => {
+      const state = withTokens();
+      expect(
+        attachAs(
+          state,
+          attachRun(state, "brandToken", ["heading"]),
+          attachOption("brandToken", ["heading"], { detachable: new Map() })
+        )
+      ).toBe("accepted");
+    });
+
+    test("delete, duplicate and insert are unchanged by the rule", () => {
+      const { state } = loadAgentFixture();
+      state.styleSourceSelections!.set("heading", {
+        instanceId: "heading",
+        values: ["brandToken"],
+      });
+      expect(
+        filter(
+          run(state, "instances.delete", { instanceIds: ["heading"] }),
+          "website_delete_element",
+          {
+            state,
+          }
+        )
+      ).toBe("accepted");
+      expect(
+        filter(
+          run(state, "instances.duplicateAfterItself", {
+            sourceInstanceId: "heading",
+            parentInstanceId: "section",
+          }),
+          "website_duplicate_element",
+          { state, duplicateSourceId: "heading" }
+        )
+      ).toBe("accepted");
+    });
+
+    test("set_styles creating a local source on an existing element is unchanged", () => {
+      const { state } = loadAgentFixture();
+      expect(
+        filter(
+          run(state, "styles.updateDeclarations", {
+            updates: [
+              {
+                instanceId: "heading",
+                property: "color",
+                value: { type: "keyword", value: "red" },
+                createLocalIfMissing: true,
+              },
+            ],
+          }),
+          "website_set_styles",
+          { state, styleTargetId: "heading" }
+        )
+      ).toBe("accepted");
+    });
+  });
+
+  describe("unchanged rules", () => {
+    test("a duplicate of an element wearing urlToken is still accepted (Settled 7)", () => {
+      const state = withTokens();
+      state.styleSourceSelections!.set("heading", {
+        instanceId: "heading",
+        values: ["urlToken", "headingLocal"],
+      });
+      expect(
+        filter(
+          run(state, "instances.duplicateAfterItself", {
+            sourceInstanceId: "heading",
+            parentInstanceId: "section",
+          }),
+          "website_duplicate_element",
+          { state, duplicateSourceId: "heading" }
+        )
+      ).toBe("accepted");
+    });
   });
 });

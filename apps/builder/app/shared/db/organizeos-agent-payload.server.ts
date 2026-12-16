@@ -66,7 +66,10 @@ import {
   tokenNameAllowed,
   type AgentRefusal,
 } from "./organizeos-agent-rules.server";
-import { styleDeclarationAllowed } from "./organizeos-agent-styles.server";
+import {
+  styleDeclarationAllowed,
+  tokenAttachable,
+} from "./organizeos-agent-styles.server";
 
 export type AgentWriteTool =
   | "website_create_page"
@@ -78,7 +81,25 @@ export type AgentWriteTool =
   | "website_move_element"
   | "website_duplicate_element"
   | "website_delete_element"
-  | "website_restore_snapshot";
+  | "website_restore_snapshot"
+  | "website_attach_token";
+
+/**
+ * website_attach_token's own rule (token reuse plan, A1-4 and the review of
+ * "Detach, narrowed", D3): the one token, the named elements, attach or
+ * detach, and for a detach which elements an agent may take which token off.
+ */
+export type AgentAttachOption = {
+  tokenId: string;
+  targetIds: ReadonlySet<string>;
+  detach: boolean;
+  /**
+   * For a detach: each element id that qualifies, with "any" token (the AI
+   * tools added the element since a person last changed the draft) or the
+   * token ids the AI tools put on it since then. Absent: nothing qualifies.
+   */
+  detachable?: ReadonlyMap<string, "any" | ReadonlySet<string>>;
+};
 
 /** A snapshot's six columns, as stored (the build's own serialized text). */
 export type AgentSnapshotContent = {
@@ -897,7 +918,11 @@ const STYLE_TOOLS: ReadonlySet<AgentWriteTool> = new Set([
   "website_set_styles",
   "website_duplicate_element",
   "website_delete_element",
+  "website_attach_token",
 ]);
+
+const countOf = (values: readonly string[], value: string) =>
+  values.filter((item) => item === value).length;
 
 const checkStyles = ({
   tool,
@@ -906,6 +931,8 @@ const checkStyles = ({
   created,
   removed,
   styleTargetId,
+  imageAssetIds,
+  attach,
 }: {
   tool: AgentWriteTool;
   before: BuilderState;
@@ -913,7 +940,22 @@ const checkStyles = ({
   created: ReadonlySet<string>;
   removed: ReadonlySet<string>;
   styleTargetId: string | undefined;
+  imageAssetIds: ReadonlySet<string>;
+  attach: AgentAttachOption | undefined;
 }) => {
+  // a person's token may be put on an element only when every declaration
+  // of it is one an agent could write (R-A3), judged once per token
+  const attachableTokens = new Map<string, boolean>();
+  const attachable = (tokenId: string) => {
+    let answer = attachableTokens.get(tokenId);
+    if (answer === undefined) {
+      answer =
+        before.styleSources?.get(tokenId)?.type === "token" &&
+        tokenAttachable(tokenId, before.styles?.values() ?? [], imageAssetIds);
+      attachableTokens.set(tokenId, answer);
+    }
+    return answer;
+  };
   const beforeSources = before.styleSources ?? new Map<string, StyleSource>();
   const afterSources = after.styleSources ?? new Map<string, StyleSource>();
   const pageRoots = new Set(
@@ -1072,6 +1114,15 @@ const checkStyles = ({
         notAllowed("styleSourceSelections");
       }
     }
+    if (tool === "website_attach_token") {
+      checkAttachEntry({
+        entry,
+        before,
+        pageRoots,
+        attach: attach!,
+        attachable,
+      });
+    }
     if (tool === "website_set_styles") {
       const tokensOf = (values: readonly string[] | undefined) =>
         (values ?? []).filter(
@@ -1109,6 +1160,17 @@ const checkStyles = ({
       const source = afterSources.get(value);
       if (source === undefined) {
         notAllowed("styleSourceSelections");
+      }
+      // an insert puts one of the site's tokens on its own new element only
+      // when an agent could have written it (token reuse plan, Settled 7)
+      if (
+        tool === "website_insert_html" &&
+        source!.type === "token" &&
+        old.has(value) === false &&
+        addedTokens.has(value) === false &&
+        attachable(value) === false
+      ) {
+        refuse("token_not_allowed", value);
       }
       if (old.has(value) || source!.type === "token") {
         continue;
@@ -1207,6 +1269,76 @@ const checkStyles = ({
   }
 };
 
+/**
+ * One changed selection under website_attach_token (token reuse plan, A1-4,
+ * R-A4, and D2, D3): a named element, its list minus the token unchanged in
+ * order, the token added once or taken off, never a page's root, never an
+ * element that holds data or code, an attached token an agent could write,
+ * and a detach only where it qualifies.
+ */
+const checkAttachEntry = ({
+  entry,
+  before,
+  pageRoots,
+  attach,
+  attachable,
+}: {
+  entry: {
+    key: string;
+    before?: { values: string[] };
+    after?: { values: string[] };
+  };
+  before: BuilderState;
+  pageRoots: ReadonlySet<string>;
+  attach: AgentAttachOption;
+  attachable: (tokenId: string) => boolean;
+}) => {
+  const { tokenId } = attach;
+  if (attach.targetIds.has(entry.key) === false || entry.after === undefined) {
+    notAllowed("styleSourceSelections");
+  }
+  const old = entry.before?.values ?? [];
+  const next = entry.after!.values;
+  if (
+    Array.isArray(next) === false ||
+    same(
+      old.filter((value) => value !== tokenId),
+      next.filter((value) => value !== tokenId)
+    ) === false
+  ) {
+    notAllowed("styleSourceSelections");
+  }
+  const added = countOf(old, tokenId) === 0 && countOf(next, tokenId) === 1;
+  const taken = countOf(old, tokenId) >= 1 && countOf(next, tokenId) === 0;
+  if ((attach.detach ? taken : added) === false) {
+    notAllowed("styleSourceSelections");
+  }
+  if (pageRoots.has(entry.key)) {
+    refuse("root_style_not_allowed");
+  }
+  const target = before.instances?.get(entry.key);
+  if (target === undefined) {
+    notAllowed("styleSourceSelections");
+  }
+  if (holdsData(target!, before)) {
+    refuse("element_holds_data");
+  }
+  if (holdsCode(target!)) {
+    refuse("element_holds_code");
+  }
+  if (attach.detach) {
+    const qualifies = attach.detachable?.get(entry.key);
+    if (
+      qualifies === undefined ||
+      (qualifies !== "any" && qualifies.has(tokenId) === false)
+    ) {
+      refuse("token_not_detachable", entry.key);
+    }
+  } else if (attachable(tokenId) === false) {
+    refuse("token_not_allowed", tokenId);
+  }
+};
+
 // --- the filter -------------------------------------------------------------
 
 export const filterAgentPayload = ({
@@ -1218,6 +1350,7 @@ export const filterAgentPayload = ({
   textTargetId,
   styleTargetId,
   duplicateSourceId,
+  attach,
 }: {
   tool: AgentWriteTool;
   /** createBuilderRuntimeState(build, assets, assetFolders) */
@@ -1232,6 +1365,8 @@ export const filterAgentPayload = ({
   styleTargetId?: string;
   /** website_duplicate_element: the instance the copy is made from. */
   duplicateSourceId?: string;
+  /** website_attach_token: the token, the elements, attach or detach. */
+  attach?: AgentAttachOption;
 }): Answer => {
   try {
     if (Array.isArray(payload) === false) {
@@ -1271,6 +1406,19 @@ export const filterAgentPayload = ({
     for (const change of changes) {
       if (change.patches.some((patch) => patch.path.length === 0)) {
         notAllowed("root");
+      }
+    }
+
+    // website_attach_token changes selections and nothing else, and only
+    // with its option
+    if (tool === "website_attach_token") {
+      for (const change of changes) {
+        if (change.namespace !== "styleSourceSelections") {
+          notAllowed(change.namespace);
+        }
+      }
+      if (attach === undefined) {
+        notAllowed("styleSourceSelections");
       }
     }
 
@@ -1327,7 +1475,16 @@ export const filterAgentPayload = ({
       duplicateSourceId,
     });
     // rules 13 to 15
-    checkStyles({ tool, before, after, created, removed, styleTargetId });
+    checkStyles({
+      tool,
+      before,
+      after,
+      created,
+      removed,
+      styleTargetId,
+      imageAssetIds,
+      attach,
+    });
     return { ok: true, after };
   } catch (error) {
     if (error instanceof Refusal) {

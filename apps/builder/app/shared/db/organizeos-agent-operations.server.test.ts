@@ -18,6 +18,7 @@ import {
 } from "./__fixtures__/organizeos-agent-operation-inputs";
 import {
   filterAgentPayload,
+  type AgentAttachOption,
   type AgentWriteTool,
 } from "./organizeos-agent-payload.server";
 
@@ -40,6 +41,8 @@ const mappedOperationIds = [
   "instances.move",
   "instances.duplicateAfterItself",
   "instances.delete",
+  "designTokens.attach",
+  "designTokens.detach",
 ];
 
 const outcomeOf = async (
@@ -47,7 +50,8 @@ const outcomeOf = async (
   tool: AgentWriteTool,
   textTargetId?: string,
   styleTargetId?: string,
-  duplicateSourceId?: string
+  duplicateSourceId?: string,
+  attach?: AgentAttachOption
 ) => {
   const ran = await runOperationOnFixture(id, operationInputs[id]);
   if (ran.kind === "error") {
@@ -65,6 +69,7 @@ const outcomeOf = async (
     textTargetId,
     styleTargetId,
     duplicateSourceId,
+    attach,
   });
   if (filtered.ok) {
     return "accepted";
@@ -80,7 +85,7 @@ const sortedObject = (entries: Array<[string, unknown]>) =>
     entries.sort(([left], [right]) => (left < right ? -1 : 1))
   );
 
-/** The eleven mutations the write tools map to. */
+/** The thirteen mutations the write tools map to. */
 const mappedMutationIds = new Set(Object.keys(mappedOperationTools));
 
 /**
@@ -186,7 +191,7 @@ describe("the outcome table", () => {
     // plan amendment B9: each mapped mutation under its own tool too
     for (const [
       id,
-      { tool, textTargetId, styleTargetId, duplicateSourceId },
+      { tool, textTargetId, styleTargetId, duplicateSourceId, attach },
     ] of Object.entries(mappedOperationTools)) {
       entries.push([
         `${id} as ${tool}`,
@@ -195,11 +200,12 @@ describe("the outcome table", () => {
           tool as AgentWriteTool,
           textTargetId,
           styleTargetId,
-          duplicateSourceId
+          duplicateSourceId,
+          attach
         ),
       ]);
     }
-    expect(entries.length).toBe(builderRuntimeOperations.length + 11);
+    expect(entries.length).toBe(builderRuntimeOperations.length + 13);
     checkAccepted(entries);
     checkOutsideWrites(entries);
     await expect(

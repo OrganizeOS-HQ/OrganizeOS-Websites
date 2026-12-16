@@ -42,13 +42,13 @@ import {
  * never used for authorization (a write records it on its snapshot). Every id
  * comes from `organizationId`, through deriveProjectId; ids in `args` are
  * matched only inside that project's build. The operation list is closed:
- * reads, writes to the draft, and the undo of the last AI edits; nothing in
- * it publishes. Every write passes the fragment filter, the payload filter
+ * reads, writes to the draft, and the undo of the last AI edits, eighteen
+ * operations in all (seven reads, eleven writes); nothing in it publishes. Every write passes the fragment filter, the payload filter
  * and the save check (organizeos-agent-write.server.ts).
  */
 
-// The platform's write timeout is 20 seconds; the route outlives it (spec
-// 4.7, 13.7), as routes/trpc.$.ts sets its own.
+// The platform waits 32 seconds for a write (E2b R4), past this limit (spec
+// 4.7, 13.7); routes/trpc.$.ts sets its own.
 export const config = { maxDuration: 30 };
 
 // Like provisioning, this acts as the system: it needs only a Postgres client,
@@ -91,6 +91,7 @@ const agentInput = z.discriminatedUnion("operation", [
   operation("website_duplicate_element", agentArgs.website_duplicate_element),
   operation("website_delete_element", agentArgs.website_delete_element),
   operation("website_restore_snapshot", agentArgs.website_restore_snapshot),
+  operation("website_attach_token", agentArgs.website_attach_token),
 ]);
 
 type AgentInput = z.infer<typeof agentInput>;
@@ -146,6 +147,7 @@ const runOperation = async (input: AgentInput): Promise<AgentAnswer> => {
     case "website_duplicate_element":
     case "website_delete_element":
     case "website_restore_snapshot":
+    case "website_attach_token":
       return runAgentWrite(createAgentContext(), input);
   }
 };

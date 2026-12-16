@@ -136,6 +136,60 @@ const childIds = (instance: Instance | undefined) =>
     child.type === "id" ? [child.value] : []
   );
 
+/**
+ * Tokens a person made in the builder, added to the stored build without a
+ * save (version and transaction id unchanged): urlToken loads an image from
+ * another host, rootVars holds custom properties, wideToken an inline size,
+ * cropToken an object fit.
+ */
+const withPersonTokens = (db: MemoryDb) => {
+  const sources = JSON.parse(row(db).styleSources) as unknown[];
+  const styles = JSON.parse(row(db).styles) as unknown[];
+  const token = (
+    id: string,
+    name: string,
+    property: string,
+    value: unknown
+  ) => {
+    sources.push({ type: "token", id, name });
+    styles.push({ styleSourceId: id, breakpointId: "base", property, value });
+  };
+  token("urlToken", "remote", "backgroundImage", {
+    type: "layers",
+    value: [
+      { type: "image", value: { type: "url", url: "https://x.example/a.png" } },
+    ],
+  });
+  token("rootVars", "vars", "--brand-color", {
+    type: "keyword",
+    value: "navy",
+  });
+  token("wideToken", "wide", "inlineSize", {
+    type: "unit",
+    unit: "px",
+    value: 200,
+  });
+  token("cropToken", "crop", "objectFit", { type: "keyword", value: "cover" });
+  row(db).styleSources = JSON.stringify(sources);
+  row(db).styles = JSON.stringify(styles);
+};
+
+/** Sets an element's stored selection without a save. */
+const setSelection = (db: MemoryDb, instanceId: string, values: string[]) => {
+  const selections = (
+    JSON.parse(row(db).styleSourceSelections) as Array<{
+      instanceId: string;
+      values: string[];
+    }>
+  ).filter((item) => item.instanceId !== instanceId);
+  selections.push({ instanceId, values });
+  row(db).styleSourceSelections = JSON.stringify(selections);
+};
+
+const selectionOf = (db: MemoryDb, instanceId: string) =>
+  parseStyleSourceSelections(row(db).styleSourceSelections).get(instanceId)
+    ?.values;
+
 const consoleSpies: Array<ReturnType<typeof vi.spyOn>> = [];
 const logged: unknown[][] = [];
 
@@ -239,6 +293,45 @@ describe("each tool", () => {
     });
   });
 
+  test("website_insert_html puts an existing token on a new element through its class (token reuse plan, A1-6)", async () => {
+    const { db, write } = setup();
+    const answer = await write("website_insert_html", {
+      pageId: "home",
+      parentId: "homeBody",
+      position: 0,
+      html: '<p class="brand">Hi</p>',
+    });
+    expect(answer).toMatchObject({
+      ok: true,
+      result: {
+        tokenCount: 0,
+        attachedTokenCount: 1,
+        droppedClassCount: 0,
+        droppedClassNames: [],
+      },
+    });
+    const [id] = (answer as unknown as { result: { elementIds: string[] } })
+      .result.elementIds;
+    expect(
+      parseStyleSourceSelections(row(db).styleSourceSelections).get(id)?.values
+    ).toEqual(["brandToken"]);
+    // the reference never became a record of its own
+    expect(parseData(row(db).styleSources)).toEqual(
+      parseData(
+        fixtureBuildRow({ projectId: memoryProjectId, buildId: "x" })
+          .styleSources
+      )
+    );
+    expect(parseStyles(row(db).styles)).toEqual(
+      parseStyles(
+        fixtureBuildRow({ projectId: memoryProjectId, buildId: "x" }).styles
+      )
+    );
+    expect(
+      [...propsOf(db).values()].some((prop) => prop.instanceId === id)
+    ).toBe(false);
+  });
+
   test("website_insert_html inserts the filtered fragment and reports its counts", async () => {
     const { db, commits, write } = setup();
     const answer = await write("website_insert_html", {
@@ -255,6 +348,8 @@ describe("each tool", () => {
       droppedCount: 1,
       droppedClassCount: 1,
       skippedSelectorCount: 0,
+      attachedTokenCount: 0,
+      droppedClassNames: ["nowhere"],
       version: 8,
       undoAvailable: true,
       externalHosts: ["news.example"],
@@ -1677,6 +1772,19 @@ describe("the save check", () => {
       ],
       ["website_duplicate_element", { pageId: "home", elementId: "heading" }],
       ["website_delete_element", { pageId: "home", elementId: "para" }],
+      [
+        "website_attach_token",
+        { pageId: "home", tokenId: "brandToken", elementIds: ["heading"] },
+      ],
+      [
+        "website_attach_token",
+        {
+          pageId: "home",
+          tokenId: "brandToken",
+          elementIds: ["heading"],
+          detach: true,
+        },
+      ],
       ["website_restore_snapshot", {}],
     ];
     for (const [operation, args] of writes) {
@@ -1844,6 +1952,10 @@ describe("filter, then commit", () => {
       ],
       ["website_duplicate_element", { pageId: "home", elementId: "heading" }],
       ["website_delete_element", { pageId: "home", elementId: "para" }],
+      [
+        "website_attach_token",
+        { pageId: "home", tokenId: "brandToken", elementIds: ["heading"] },
+      ],
       ["website_restore_snapshot", {}],
     ];
     for (const [operation, args] of tools) {
@@ -2372,6 +2484,25 @@ describe("every failure's reason and detail (review finding 2)", () => {
     ],
   ];
 
+  cases.push(
+    [
+      "token_not_allowed",
+      "website_attach_token",
+      { pageId: "home", tokenId: "urlToken", elementIds: ["heading"] },
+      (db) => withPersonTokens(db),
+    ],
+    [
+      "token_not_detachable",
+      "website_attach_token",
+      {
+        pageId: "home",
+        tokenId: "brandToken",
+        elementIds: ["section"],
+        detach: true,
+      },
+    ]
+  );
+
   test("every answer's reason is in the contract's list and every detail matches its grammar", async () => {
     const seen = new Set<string>();
     for (const [name, operation, args, prepare] of cases) {
@@ -2474,5 +2605,931 @@ describe("the memory store answers as PostgREST and the SQL do (review finding 9
       })
     ).rejects.toMatchObject({ code: "08006" });
     expect(commits).toHaveLength(0);
+  });
+});
+
+describe("website_attach_token (token reuse plan, A1-6, R-A4, Settled 13)", () => {
+  const attach = (
+    write: ReturnType<typeof setup>["write"],
+    elementIds: string[],
+    extra: Record<string, unknown> = {}
+  ) =>
+    write("website_attach_token", {
+      pageId: "home",
+      tokenId: "brandToken",
+      elementIds,
+      ...extra,
+    });
+  const prepares = (db: MemoryDb) =>
+    db.calls.filter(
+      (call) =>
+        call.kind === "rpc" && call.fn === "organizeos_agent_snapshot_prepare"
+    ).length;
+
+  test("attaches brand to one element: one commit, one prepare, after its tokens", async () => {
+    const { db, commits, write } = setup();
+    expect(await attach(write, ["heading"])).toEqual({
+      ok: true,
+      result: {
+        elementIds: ["heading"],
+        changedCount: 1,
+        version: 8,
+        undoAvailable: true,
+        externalHosts: [],
+      },
+    });
+    expect(commits).toHaveLength(1);
+    expect(prepares(db)).toBe(1);
+    expect(selectionOf(db, "heading")).toEqual(["brandToken"]);
+  });
+
+  test("attaches before the element's own styles: [..., brandToken, local]", async () => {
+    const { db, write } = setup();
+    expect(
+      await write("website_set_styles", {
+        pageId: "home",
+        elementId: "heading",
+        css: "color: red",
+      })
+    ).toMatchObject({ ok: true });
+    const [local] = selectionOf(db, "heading")!;
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await attach(write, ["heading"])).toMatchObject({
+      ok: true,
+      result: { changedCount: 1 },
+    });
+    expect(selectionOf(db, "heading")).toEqual(["brandToken", local]);
+  });
+
+  test("on a local-first selection it goes before the local source (P8)", async () => {
+    const { db, write } = setup();
+    withPersonTokens(db);
+    setSelection(db, "section", ["sectionLocal", "wideToken"]);
+    expect(await attach(write, ["section"])).toMatchObject({ ok: true });
+    expect(selectionOf(db, "section")).toEqual([
+      "brandToken",
+      "sectionLocal",
+      "wideToken",
+    ]);
+  });
+
+  test("attaches brand to fifty elements of a page in one commit", async () => {
+    const { db, commits, write } = setup();
+    const instances = JSON.parse(row(db).instances) as Instance[];
+    const ids = Array.from({ length: 50 }, (_, index) => `fifty${index}`);
+    for (const id of ids) {
+      instances.push({
+        type: "instance",
+        id,
+        component: "ws:element",
+        tag: "div",
+        children: [],
+      });
+    }
+    instances
+      .find((instance) => instance.id === "homeBody")!
+      .children.push(...ids.map((id) => ({ type: "id" as const, value: id })));
+    row(db).instances = JSON.stringify(instances);
+    expect(await attach(write, ids)).toMatchObject({
+      ok: true,
+      result: { elementIds: ids, changedCount: 50 },
+    });
+    expect(commits).toHaveLength(1);
+    expect(prepares(db)).toBe(1);
+    for (const id of ids) {
+      expect(selectionOf(db, id)).toEqual(["brandToken"]);
+    }
+  });
+
+  test("attaching where every element already wears it commits nothing, takes no snapshot and keeps the version", async () => {
+    const { db, commits, write } = setup();
+    expect(await attach(write, ["section"])).toEqual({
+      ok: true,
+      result: {
+        elementIds: ["section"],
+        changedCount: 0,
+        version: 7,
+        undoAvailable: false,
+        externalHosts: [],
+      },
+    });
+    expect(commits).toHaveLength(0);
+    expect(prepares(db)).toBe(0);
+    expect(db.snapshots.size).toBe(0);
+  });
+
+  test("a mix counts only the elements that changed", async () => {
+    const { write } = setup();
+    expect(await attach(write, ["section", "heading"])).toMatchObject({
+      ok: true,
+      result: { changedCount: 1 },
+    });
+  });
+
+  test("a person's legacy Box is a target (Settled 3)", async () => {
+    const { db, write } = setup();
+    expect(await attach(write, ["box"])).toMatchObject({
+      ok: true,
+      result: { changedCount: 1 },
+    });
+    expect(selectionOf(db, "box")).toEqual(["brandToken"]);
+  });
+
+  test("an unknown token, a local source id, or an element on another page answers not_found and commits nothing", async () => {
+    const { commits, write } = setup();
+    for (const tokenId of ["nope", "sectionLocal"]) {
+      expect(
+        await write("website_attach_token", {
+          pageId: "home",
+          tokenId,
+          elementIds: ["heading"],
+        }),
+        tokenId
+      ).toEqual({ ok: false, code: "not_found" });
+    }
+    expect(await attach(write, ["aboutText"])).toEqual({
+      ok: false,
+      code: "not_found",
+    });
+    expect(await attach(write, ["nowhere"])).toEqual({
+      ok: false,
+      code: "not_found",
+    });
+    expect(commits).toHaveLength(0);
+  });
+
+  test("a page's root (with rootVars, R-A4) and :root answer root_style_not_allowed", async () => {
+    const { db, commits, write } = setup();
+    withPersonTokens(db);
+    expect(
+      await write("website_attach_token", {
+        pageId: "home",
+        tokenId: "rootVars",
+        elementIds: ["homeBody"],
+      })
+    ).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "root_style_not_allowed",
+    });
+    expect(await attach(write, [":root"])).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "root_style_not_allowed",
+    });
+    expect(commits).toHaveLength(0);
+  });
+
+  test("an element that holds data, and one that holds code, answer their reasons", async () => {
+    const { write } = setup();
+    expect(await attach(write, ["heading", "signup"])).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "element_holds_data",
+    });
+    expect(await attach(write, ["embed"])).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "element_holds_code",
+    });
+  });
+
+  test("urlToken answers token_not_allowed naming its id, and nothing is committed", async () => {
+    const { db, commits, write } = setup();
+    withPersonTokens(db);
+    expect(
+      await write("website_attach_token", {
+        pageId: "home",
+        tokenId: "urlToken",
+        elementIds: ["heading"],
+      })
+    ).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "token_not_allowed",
+      detail: "urlToken",
+    });
+    expect(commits).toHaveLength(0);
+  });
+
+  test("busy, as every write", async () => {
+    const { db, commits, write } = setup();
+    db.personSaves();
+    expect(await attach(write, ["heading"])).toEqual({
+      ok: false,
+      code: "busy",
+    });
+    expect(commits).toHaveLength(0);
+  });
+});
+
+describe("detach, narrowed (token reuse plan, Detach narrowed, D1 to D4)", () => {
+  const detach = (
+    write: ReturnType<typeof setup>["write"],
+    elementIds: string[],
+    tokenId = "brandToken"
+  ) =>
+    write("website_attach_token", {
+      pageId: "home",
+      tokenId,
+      elementIds,
+      detach: true,
+    });
+  const refusedFor = (elementId: string) => ({
+    ok: false,
+    code: "invalid_input",
+    reason: "token_not_detachable",
+    detail: elementId,
+  });
+  /** An agent insert of <p class="brand">: an element absent from the snapshot. */
+  const agentParagraph = async (
+    db: MemoryDb,
+    write: ReturnType<typeof setup>["write"]
+  ) => {
+    const answer = await write("website_insert_html", {
+      pageId: "home",
+      parentId: "homeBody",
+      position: "end",
+      html: '<p class="brand">Added</p>',
+    });
+    expect(answer).toMatchObject({ ok: true });
+    const [id] = (answer as unknown as { result: { elementIds: string[] } })
+      .result.elementIds;
+    expect(selectionOf(db, id)).toEqual(["brandToken"]);
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    return id;
+  };
+  const detachSelects = (db: MemoryDb) =>
+    db.calls.filter(
+      (call) =>
+        call.kind === "from" &&
+        call.table === "OrganizeosAgentSnapshot" &&
+        call.columns ===
+          "buildId, agentVersion, agentTransactionId, instances, styleSourceSelections"
+    ).length;
+
+  test("detach from an element the agent added after the snapshot: allowed", async () => {
+    const { db, commits, write } = setup();
+    const id = await agentParagraph(db, write);
+    expect(await detach(write, [id])).toMatchObject({
+      ok: true,
+      result: { elementIds: [id], changedCount: 1, version: 9 },
+    });
+    expect(commits).toHaveLength(2);
+    expect(selectionOf(db, id)).toEqual([]);
+    expect(detachSelects(db)).toBe(1);
+  });
+
+  test("detach from an element present in the snapshot that wore the token then: refused with its id", async () => {
+    const { db, commits, write } = setup();
+    await agentParagraph(db, write);
+    expect(await detach(write, ["section"])).toEqual(refusedFor("section"));
+    expect(commits).toHaveLength(1);
+    expect(selectionOf(db, "section")).toEqual(["brandToken", "sectionLocal"]);
+  });
+
+  test("D2: the agent takes back its own attach on an older element; the twin that wore it before is refused", async () => {
+    const { db, write } = setup();
+    expect(
+      await write("website_attach_token", {
+        pageId: "home",
+        tokenId: "brandToken",
+        elementIds: ["heading"],
+      })
+    ).toMatchObject({ ok: true, result: { changedCount: 1 } });
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await detach(write, ["heading"])).toMatchObject({
+      ok: true,
+      result: { changedCount: 1 },
+    });
+    expect(selectionOf(db, "heading")).toEqual([]);
+    expect(await detach(write, ["section"])).toEqual(refusedFor("section"));
+  });
+
+  test("after a person saved, every element is refused", async () => {
+    const { db, write } = setup();
+    const id = await agentParagraph(db, write);
+    db.personSaves();
+    db.advance(AGENT_BUSY_WINDOW_MS);
+    expect(await detach(write, [id])).toEqual(refusedFor(id));
+    expect(await detach(write, ["heading"])).toEqual(refusedFor("heading"));
+  });
+
+  test("with no snapshot row every element is refused, even one that wears nothing (D4: before the no-op)", async () => {
+    const { db, commits, write } = setup();
+    expect(await detach(write, ["para"])).toEqual(refusedFor("para"));
+    expect(await detach(write, ["section"])).toEqual(refusedFor("section"));
+    expect(commits).toHaveLength(0);
+    expect(db.snapshots.size).toBe(0);
+  });
+
+  test("with a spent row every element is refused", async () => {
+    const { db, write } = setup();
+    const id = await agentParagraph(db, write);
+    expect(await write("website_restore_snapshot", {})).toMatchObject({
+      ok: true,
+    });
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await detach(write, ["heading"])).toEqual(refusedFor("heading"));
+    expect(id).toBeDefined();
+  });
+
+  test("a mixed call is refused whole, naming the first element that does not qualify", async () => {
+    const { db, commits, write } = setup();
+    const id = await agentParagraph(db, write);
+    expect(await detach(write, [id, "section", "heading"])).toEqual(
+      refusedFor("section")
+    );
+    expect(commits).toHaveLength(1);
+    expect(selectionOf(db, id)).toEqual(["brandToken"]);
+  });
+
+  test("D4: not-found, root, data and code answer before the qualification", async () => {
+    const { write } = setup();
+    expect(await detach(write, ["nowhere"])).toEqual({
+      ok: false,
+      code: "not_found",
+    });
+    expect(await detach(write, ["homeBody"])).toMatchObject({
+      reason: "root_style_not_allowed",
+    });
+    expect(await detach(write, ["signup"])).toMatchObject({
+      reason: "element_holds_data",
+    });
+    expect(await detach(write, ["embed"])).toMatchObject({
+      reason: "element_holds_code",
+    });
+  });
+
+  test("detaching where no element wears the token commits nothing (Settled 13)", async () => {
+    const { db, commits, write } = setup();
+    await agentParagraph(db, write);
+    const version = row(db).version;
+    expect(await detach(write, ["heading"])).toMatchObject({
+      ok: true,
+      result: { changedCount: 0, version },
+    });
+    expect(commits).toHaveLength(1);
+    expect(row(db).version).toBe(version);
+  });
+
+  test("attach on a snapshot element is still allowed", async () => {
+    const { db, write } = setup();
+    await agentParagraph(db, write);
+    expect(
+      await write("website_attach_token", {
+        pageId: "home",
+        tokenId: "brandToken",
+        elementIds: ["para"],
+      })
+    ).toMatchObject({ ok: true, result: { changedCount: 1 } });
+  });
+
+  test("detaching urlToken is accepted: detach is always allowed (from a copy the agent made)", async () => {
+    const { db, write } = setup();
+    withPersonTokens(db);
+    setSelection(db, "heading", ["urlToken"]);
+    const copy = await write("website_duplicate_element", {
+      pageId: "home",
+      elementId: "heading",
+    });
+    expect(copy).toMatchObject({ ok: true });
+    const { elementId } = (copy as unknown as { result: { elementId: string } })
+      .result;
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(await detach(write, [elementId], "urlToken")).toMatchObject({
+      ok: true,
+      result: { changedCount: 1 },
+    });
+    expect(selectionOf(db, elementId)).toEqual([]);
+    expect(await detach(write, ["heading"], "urlToken")).toEqual(
+      refusedFor("heading")
+    );
+  });
+
+  test("a detach on an element wearing the token twice is refused (P8)", async () => {
+    const { db, commits, write } = setup();
+    const id = await agentParagraph(db, write);
+    setSelection(db, id, ["brandToken", "brandToken"]);
+    expect(await detach(write, [id])).toEqual({
+      ok: false,
+      code: "invalid_input",
+      reason: "change_not_allowed",
+      detail: "styleSourceSelections",
+    });
+    expect(commits).toHaveLength(1);
+  });
+
+  test("D1: a lost settle followed by a detach on the agent's element is allowed", async () => {
+    const { db, write } = setup();
+    db.fail("rpc:organizeos_agent_snapshot_settle", { code: "08006" }, 3);
+    const id = await agentParagraph(db, write);
+    expect(db.snapshots.get(memoryProjectId)?.agentVersion).toBe(null);
+    expect(await detach(write, [id])).toMatchObject({
+      ok: true,
+      result: { changedCount: 1 },
+    });
+  });
+
+  test("D1: a row for another build is refused", async () => {
+    const { db, write } = setup();
+    const id = await agentParagraph(db, write);
+    db.snapshots.get(memoryProjectId)!.buildId = "build-other";
+    // past the busy window, which would otherwise answer first
+    db.advance(AGENT_BUSY_WINDOW_MS);
+    expect(await detach(write, [id])).toEqual(refusedFor(id));
+  });
+
+  test("D1: a row whose instances do not parse qualifies nothing", async () => {
+    const { db, write } = setup();
+    const id = await agentParagraph(db, write);
+    db.snapshots.get(memoryProjectId)!.instances = "not json";
+    expect(await detach(write, [id])).toEqual(refusedFor(id));
+  });
+
+  test("D1: a first attempt lost to a moved build re-reads the row on the second", async () => {
+    const { db, deps, write } = setup();
+    const id = await agentParagraph(db, write);
+    const commit = deps.commit;
+    let calls = 0;
+    deps.commit = async (args) => {
+      calls += 1;
+      if (calls === 1) {
+        // a parallel agent write lands first and settles
+        const build = row(db);
+        build.version += 1;
+        build.lastTransactionId = "organizeos-agent:parallel";
+        build.updatedAt = new Date(db.now()).toISOString();
+        const snapshot = db.snapshots.get(memoryProjectId)!;
+        snapshot.agentVersion = build.version;
+        snapshot.agentTransactionId = build.lastTransactionId;
+        throw new TRPCError({ code: "CONFLICT", message: "moved" });
+      }
+      return commit(args);
+    };
+    expect(await detach(write, [id])).toMatchObject({
+      ok: true,
+      result: { changedCount: 1, version: 10 },
+    });
+    expect(calls).toBe(2);
+    expect(detachSelects(db)).toBe(2);
+  });
+
+  test("an attach reads nothing new", async () => {
+    const { db, write } = setup();
+    await agentParagraph(db, write);
+    expect(
+      await write("website_attach_token", {
+        pageId: "home",
+        tokenId: "brandToken",
+        elementIds: ["heading"],
+      })
+    ).toMatchObject({ ok: true });
+    expect(detachSelects(db)).toBe(0);
+  });
+});
+
+describe("the image fix on website_set_styles (token reuse plan, A1-6, P2, P3)", () => {
+  const styles = (
+    write: ReturnType<typeof setup>["write"],
+    css: string,
+    extra: Record<string, unknown> = {}
+  ) =>
+    write("website_set_styles", {
+      pageId: "home",
+      elementId: "image",
+      css,
+      ...extra,
+    });
+  const imageStyles = (db: MemoryDb) => {
+    const sources = new Set(selectionOf(db, "image") ?? []);
+    return [...parseStyles(row(db).styles).values()]
+      .filter((style) => sources.has(style.styleSourceId))
+      .map((style) => ({
+        property: style.property,
+        breakpointId: style.breakpointId,
+        state: style.state,
+        value: style.value,
+      }));
+  };
+  const fit = { type: "keyword", value: "fit-content" };
+  const changedCount = (answer: unknown) =>
+    (answer as { result: { changedCount: number } }).result.changedCount;
+
+  test("height on the Image commits the height and width: fit-content, changedCount 2", async () => {
+    const { db, commits, write } = setup();
+    const answer = await styles(write, "height: 46px");
+    expect(answer).toMatchObject({ ok: true });
+    expect(changedCount(answer)).toBe(2);
+    expect(commits).toHaveLength(1);
+    expect(imageStyles(db)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ property: "height", breakpointId: "base" }),
+        {
+          property: "width",
+          breakpointId: "base",
+          state: undefined,
+          value: fit,
+        },
+      ])
+    );
+  });
+
+  test("at bp767 and :hover both land there", async () => {
+    const { db, write } = setup();
+    expect(
+      changedCount(
+        await styles(write, "height: 46px", {
+          breakpointId: "bp767",
+          state: ":hover",
+        })
+      )
+    ).toBe(2);
+    expect(
+      imageStyles(db).filter((style) => style.property === "width")
+    ).toEqual([
+      { property: "width", breakpointId: "bp767", state: ":hover", value: fit },
+    ]);
+  });
+
+  test("block-size triggers; min-height and max-height do not (P3)", async () => {
+    {
+      const { write } = setup();
+      expect(changedCount(await styles(write, "block-size: 46px"))).toBe(2);
+    }
+    for (const css of ["min-height: 46px", "max-height: 46px"]) {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, css)), css).toBe(1);
+      expect(
+        imageStyles(db).some((style) => style.property === "width"),
+        css
+      ).toBe(false);
+    }
+  });
+
+  test("a width, inline size, object fit or aspect ratio in the same call: no fix", async () => {
+    for (const css of [
+      "height: 46px; width: 50%",
+      "height: 46px; inline-size: 50%",
+      "height: 46px; object-fit: cover",
+      "height: 46px; aspect-ratio: 1",
+    ]) {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, css)), css).toBe(2);
+      expect(
+        imageStyles(db).filter((style) => style.property === "width").length,
+        css
+      ).toBe(css.includes("width") ? 1 : 0);
+      expect(
+        imageStyles(db).some(
+          (style) => JSON.stringify(style.value) === JSON.stringify(fit)
+        ),
+        css
+      ).toBe(false);
+    }
+  });
+
+  test("a local width at another breakpoint: no fix", async () => {
+    const { db, write } = setup();
+    expect(
+      await styles(write, "width: 100px", { breakpointId: "bp479" })
+    ).toMatchObject({ ok: true });
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    expect(changedCount(await styles(write, "height: 46px"))).toBe(1);
+  });
+
+  test("a token it wears with inline-size, or with object-fit: no fix", async () => {
+    for (const token of ["wideToken", "cropToken"]) {
+      const { db, write } = setup();
+      withPersonTokens(db);
+      setSelection(db, "image", [token]);
+      expect(changedCount(await styles(write, "height: 46px")), token).toBe(1);
+    }
+  });
+
+  test("remove, and a non-Image: no fix", async () => {
+    {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, "height: 46px"))).toBe(2);
+      row(db).updatedAt = new Date(db.now()).toISOString();
+      expect(
+        await write("website_set_styles", {
+          pageId: "home",
+          elementId: "image",
+          remove: ["height"],
+        })
+      ).toMatchObject({ ok: true, result: { changedCount: 1 } });
+    }
+    {
+      const { db, write } = setup();
+      const answer = await write("website_set_styles", {
+        pageId: "home",
+        elementId: "heading",
+        css: "height: 46px",
+      });
+      expect(changedCount(answer)).toBe(1);
+      expect(
+        [...parseStyles(row(db).styles).values()].some(
+          (style) => style.property === "width"
+        )
+      ).toBe(false);
+    }
+  });
+});
+
+describe("code review follow-ups (token reuse plan, A-1)", () => {
+  const detach = (
+    write: ReturnType<typeof setup>["write"],
+    elementIds: string[]
+  ) =>
+    write("website_attach_token", {
+      pageId: "home",
+      tokenId: "brandToken",
+      elementIds,
+      detach: true,
+    });
+  const refusedFor = (elementId: string) => ({
+    ok: false,
+    code: "invalid_input",
+    reason: "token_not_detachable",
+    detail: elementId,
+  });
+  /** An agent insert, so the snapshot is live; returns the new element's id. */
+  const agentParagraph = async (
+    db: MemoryDb,
+    write: ReturnType<typeof setup>["write"]
+  ) => {
+    const answer = await write("website_insert_html", {
+      pageId: "home",
+      parentId: "homeBody",
+      position: "end",
+      html: '<p class="brand">Added</p>',
+    });
+    expect(answer).toMatchObject({ ok: true });
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    return (answer as unknown as { result: { elementIds: string[] } }).result
+      .elementIds[0];
+  };
+  const styles = (
+    write: ReturnType<typeof setup>["write"],
+    css: string,
+    extra: Record<string, unknown> = {}
+  ) =>
+    write("website_set_styles", {
+      pageId: "home",
+      elementId: "image",
+      css,
+      ...extra,
+    });
+  const fitContentAt = (db: MemoryDb) => {
+    const sources = new Set(selectionOf(db, "image") ?? []);
+    return [...parseStyles(row(db).styles).values()]
+      .filter(
+        (style) =>
+          sources.has(style.styleSourceId) &&
+          style.property === "width" &&
+          JSON.stringify(style.value) ===
+            JSON.stringify({ type: "keyword", value: "fit-content" })
+      )
+      .map((style) => style.breakpointId)
+      .sort();
+  };
+  const changedCount = (answer: unknown) =>
+    (answer as { result: { changedCount: number } }).result.changedCount;
+  const next = (db: MemoryDb) => {
+    row(db).updatedAt = new Date(db.now()).toISOString();
+  };
+
+  describe("item 1: the fix does not block itself across breakpoints", () => {
+    test("a height at bp767, then one at the base: both get the fix", async () => {
+      const { db, write } = setup();
+      expect(
+        changedCount(
+          await styles(write, "height: 40px", { breakpointId: "bp767" })
+        )
+      ).toBe(2);
+      next(db);
+      expect(changedCount(await styles(write, "height: 60px"))).toBe(2);
+      expect(fitContentAt(db)).toEqual(["base", "bp767"]);
+    });
+
+    test("a height at the base, then one at bp767: both get the fix", async () => {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, "height: 60px"))).toBe(2);
+      next(db);
+      expect(
+        changedCount(
+          await styles(write, "height: 40px", { breakpointId: "bp767" })
+        )
+      ).toBe(2);
+      expect(fitContentAt(db)).toEqual(["base", "bp767"]);
+    });
+
+    test("a person's width in the local source still blocks", async () => {
+      const { db, write } = setup();
+      expect(
+        await styles(write, "width: 20px", { breakpointId: "bp479" })
+      ).toMatchObject({ ok: true });
+      next(db);
+      expect(changedCount(await styles(write, "height: 60px"))).toBe(1);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+  });
+
+  describe("item 3: height auto is no trigger", () => {
+    test("on website_set_styles", async () => {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, "height: auto"))).toBe(1);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+
+    test("on insert", async () => {
+      const { db, write } = setup();
+      const answer = await write("website_insert_html", {
+        pageId: "home",
+        parentId: "homeBody",
+        position: "end",
+        html: '<img src="asset:img1" alt="" style="height:auto">',
+      });
+      expect(answer).toMatchObject({ ok: true });
+      expect(
+        [...parseStyles(row(db).styles).values()].some(
+          (style) => style.property === "width"
+        )
+      ).toBe(false);
+    });
+  });
+
+  describe("item 4: a later crop takes the fix off", () => {
+    test("height, then object-fit in a later call: no fit-content width, and changedCount counts the removal", async () => {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, "height: 320px"))).toBe(2);
+      next(db);
+      const answer = await styles(write, "object-fit: cover");
+      expect(answer).toMatchObject({ ok: true });
+      expect(changedCount(answer)).toBe(2);
+      expect(fitContentAt(db)).toEqual([]);
+      const props = [...parseStyles(row(db).styles).values()]
+        .filter((style) =>
+          new Set(selectionOf(db, "image")).has(style.styleSourceId)
+        )
+        .map((style) => style.property)
+        .sort();
+      expect(props).toEqual(["height", "objectFit"]);
+    });
+
+    test("aspect-ratio takes it off too", async () => {
+      const { db, write } = setup();
+      await styles(write, "height: 320px");
+      next(db);
+      expect(changedCount(await styles(write, "aspect-ratio: 1"))).toBe(2);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+
+    test("only at that breakpoint and state, and not when the call writes a width", async () => {
+      const { db, write } = setup();
+      await styles(write, "height: 320px");
+      next(db);
+      expect(
+        changedCount(
+          await styles(write, "object-fit: cover", { breakpointId: "bp767" })
+        )
+      ).toBe(1);
+      expect(fitContentAt(db)).toEqual(["base"]);
+      next(db);
+      expect(
+        changedCount(await styles(write, "object-fit: cover; width: 50%"))
+      ).toBe(2);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+  });
+
+  describe("item 2: a malformed detach basis qualifies nothing", () => {
+    const shapes: Array<
+      [string, "instances" | "styleSourceSelections", string]
+    > = [
+      ["instances []", "instances", "[]"],
+      ["selections []", "styleSourceSelections", "[]"],
+      ["selections [{}]", "styleSourceSelections", "[{}]"],
+      [
+        "a selection record with no values",
+        "styleSourceSelections",
+        '[{"instanceId":"section"}]',
+      ],
+    ];
+    test.each(shapes)(
+      "%s: a person's token stays on section",
+      async (_name, column, text) => {
+        const { db, commits, write } = setup();
+        await agentParagraph(db, write);
+        db.snapshots.get(memoryProjectId)![column] = text;
+        expect(await detach(write, ["section"])).toEqual(refusedFor("section"));
+        expect(commits).toHaveLength(1);
+        expect(selectionOf(db, "section")).toEqual([
+          "brandToken",
+          "sectionLocal",
+        ]);
+      }
+    );
+
+    test("instances []: even the agent's own element is refused (the home root guard)", async () => {
+      const { db, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.snapshots.get(memoryProjectId)!.instances = "[]";
+      expect(await detach(write, [id])).toEqual(refusedFor(id));
+    });
+
+    test("selections []: an element the agent added still qualifies by clause one", async () => {
+      const { db, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.snapshots.get(memoryProjectId)!.styleSourceSelections = "[]";
+      expect(await detach(write, [id])).toMatchObject({
+        ok: true,
+        result: { changedCount: 1 },
+      });
+    });
+  });
+
+  describe("item 5: a row ahead of the loaded build", () => {
+    /** Every listed load is followed by another agent write that settles. */
+    const parallelAfterLoads = (
+      db: MemoryDb,
+      deps: AgentWriteDeps,
+      loads: number
+    ) => {
+      const load = deps.loadAgentBuild;
+      let count = 0;
+      deps.loadAgentBuild = async (ctx, organizationId) => {
+        const loaded = await load(ctx, organizationId);
+        count += 1;
+        if (count <= loads) {
+          const build = row(db);
+          build.version += 1;
+          build.lastTransactionId = `organizeos-agent:parallel-${count}`;
+          const snapshot = db.snapshots.get(memoryProjectId)!;
+          snapshot.agentVersion = build.version;
+          snapshot.agentTransactionId = build.lastTransactionId;
+        }
+        return loaded;
+      };
+    };
+
+    test("the attempt is retried, and the second reads the row live", async () => {
+      const { db, deps, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.advance(AGENT_BUSY_WINDOW_MS);
+      parallelAfterLoads(db, deps, 1);
+      expect(await detach(write, [id])).toMatchObject({
+        ok: true,
+        result: { changedCount: 1, version: 10 },
+      });
+    });
+
+    test("ahead on both attempts: refused, nothing committed", async () => {
+      const { db, deps, commits, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.advance(AGENT_BUSY_WINDOW_MS);
+      parallelAfterLoads(db, deps, 2);
+      expect(await detach(write, [id])).toEqual(refusedFor(id));
+      expect(commits).toHaveLength(1);
+    });
+  });
+
+  test("item 6: the write path's own token table, by name", async () => {
+    const { db, write } = setup();
+    withPersonTokens(db);
+    const sources = JSON.parse(row(db).styleSources) as unknown[];
+    sources.push(
+      { type: "token", id: "dupA", name: "dup" },
+      { type: "token", id: "dupB", name: "dup" }
+    );
+    row(db).styleSources = JSON.stringify(sources);
+    const answer = await write("website_insert_html", {
+      pageId: "home",
+      parentId: "homeBody",
+      position: "end",
+      html: '<p class="remote dup brand wide nowhere">x</p><img class="wide" src="asset:img1" alt="" style="height:46px">',
+    });
+    expect(answer).toMatchObject({
+      ok: true,
+      result: {
+        attachedTokenCount: 3,
+        droppedClassCount: 3,
+        droppedClassNames: ["remote", "dup", "nowhere"],
+      },
+    });
+    const [paragraph, image] = (
+      answer as unknown as { result: { elementIds: string[] } }
+    ).result.elementIds;
+    expect(selectionOf(db, paragraph)).toEqual(["brandToken", "wideToken"]);
+    // wide sets an image's inline size: no width: fit-content is added
+    const imageSources = new Set(selectionOf(db, image));
+    expect(imageSources.has("wideToken")).toBe(true);
+    expect(
+      [...parseStyles(row(db).styles).values()].some(
+        (style) =>
+          imageSources.has(style.styleSourceId) && style.property === "width"
+      )
+    ).toBe(false);
   });
 });

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
-import type { StyleValue } from "@webstudio-is/css-engine";
+import type { ImageValue, StyleValue } from "@webstudio-is/css-engine";
+import type { StyleDecl } from "@webstudio-is/sdk";
 import {
+  AGENT_ATTACH_ASSET_IMAGES,
   AGENT_CSS_FUNCTIONS,
+  declarationAttachable,
+  declaresImageWidth,
+  isFitContent,
+  tokenAttachable,
+  triggersImageFix,
   parseAgentDeclarations,
   styleDeclarationAllowed,
   stylePropertyAllowed,
@@ -474,5 +481,316 @@ describe("the adversarial review", () => {
       })
     ).toBe(false);
     expect(unparsedTextAllowed('"a" "b"')).toBe(true);
+  });
+});
+
+describe("attachability of a person's token (plan 2026-12-09, A1-2, R-A2, R-A3, P1)", () => {
+  const assets = new Set(["img1"]);
+  const asset = (id: string): ImageValue => ({
+    type: "image",
+    value: { type: "asset", value: id },
+  });
+  const url = (href: string): ImageValue => ({
+    type: "image",
+    value: { type: "url", url: href },
+  });
+  const attachable = (property: string, value: StyleValue) =>
+    declarationAttachable(property, value, assets);
+  const decl = (
+    property: string,
+    value: StyleValue,
+    extra: Partial<StyleDecl> = {}
+  ): StyleDecl => ({
+    styleSourceId: "token",
+    breakpointId: "base",
+    property: property as StyleDecl["property"],
+    value,
+    ...extra,
+  });
+
+  test("a token of colour, spacing and font declarations is attachable", () => {
+    expect(
+      tokenAttachable(
+        "token",
+        [
+          decl("color", { type: "keyword", value: "navy" }),
+          decl("paddingTop", px(32)),
+          decl("fontFamily", {
+            type: "fontFamily",
+            value: ["Inter", "sans-serif"],
+          }),
+          decl("fontWeight", { type: "unit", unit: "number", value: 600 }),
+        ],
+        assets
+      )
+    ).toBe(true);
+  });
+
+  test("a token with no declarations is attachable", () => {
+    expect(tokenAttachable("token", [], assets)).toBe(true);
+  });
+
+  test("background-image of one of the site's images: attachable with assetImages true", () => {
+    const value: StyleValue = { type: "layers", value: [asset("img1")] };
+    expect(
+      declarationAttachable("backgroundImage", value, assets, {
+        assetImages: true,
+      })
+    ).toBe(true);
+  });
+
+  test("background-image of one of the site's images: not attachable with assetImages false", () => {
+    const value: StyleValue = { type: "layers", value: [asset("img1")] };
+    expect(
+      declarationAttachable("backgroundImage", value, assets, {
+        assetImages: false,
+      })
+    ).toBe(false);
+  });
+
+  test("AGENT_ATTACH_ASSET_IMAGES is true (owner decision R-A2, 2026-12-16)", () => {
+    expect(AGENT_ATTACH_ASSET_IMAGES).toBe(true);
+  });
+
+  test("the default follows AGENT_ATTACH_ASSET_IMAGES", () => {
+    expect(attachable("backgroundImage", asset("img1"))).toBe(
+      AGENT_ATTACH_ASSET_IMAGES
+    );
+  });
+
+  test("an asset id that is not one of the project's image assets is not attachable", () => {
+    expect(attachable("backgroundImage", asset("img2"))).toBe(false);
+    expect(
+      attachable("backgroundImage", { type: "layers", value: [asset("font1")] })
+    ).toBe(false);
+  });
+
+  test("an image of type url is not attachable", () => {
+    expect(attachable("backgroundImage", url("https://x.example/a.png"))).toBe(
+      false
+    );
+  });
+
+  test("layers [asset image, url image] and [linear-gradient, url image] are not attachable", () => {
+    expect(
+      attachable("backgroundImage", {
+        type: "layers",
+        value: [asset("img1"), url("https://x.example/a.png")],
+      })
+    ).toBe(false);
+    expect(
+      attachable("backgroundImage", {
+        type: "layers",
+        value: [
+          unparsed("linear-gradient(red, blue)"),
+          url("https://x.example/a.png"),
+        ],
+      })
+    ).toBe(false);
+  });
+
+  test("image-set in unparsed text, with a string or a url, and as a function, is not attachable", () => {
+    expect(
+      attachable("backgroundImage", unparsed('image-set("a.png" 1x)'))
+    ).toBe(false);
+    expect(
+      attachable("backgroundImage", unparsed("image-set(url(a.png) 1x)"))
+    ).toBe(false);
+    expect(
+      attachable("backgroundImage", {
+        type: "function",
+        name: "image-set",
+        args: { type: "tuple", value: [unparsed('"a.png"')] },
+      })
+    ).toBe(false);
+  });
+
+  test("an unparsed url however it is written is not attachable", () => {
+    for (const text of ["url(a.png)", "URL(a.png)", "u\\rl(a.png)"]) {
+      expect(attachable("backgroundImage", unparsed(text)), text).toBe(false);
+    }
+  });
+
+  test("a url in a var fallback is not attachable", () => {
+    expect(
+      attachable("backgroundImage", {
+        type: "var",
+        value: "x",
+        fallback: unparsed("url(a.png)"),
+      })
+    ).toBe(false);
+  });
+
+  test("var(--bg) with no fallback is attachable (R-A3: a person's variable may hold a url)", () => {
+    expect(attachable("backgroundImage", { type: "var", value: "bg" })).toBe(
+      true
+    );
+  });
+
+  test("a custom property holding a url is not attachable; one holding red is", () => {
+    expect(attachable("--x", unparsed("url(a.png)"))).toBe(false);
+    expect(attachable("--x", { type: "keyword", value: "red" })).toBe(true);
+  });
+
+  test("a vendor property stored as WebkitBackgroundClip is not attachable (the property grammar)", () => {
+    expect(
+      attachable("WebkitBackgroundClip", { type: "keyword", value: "text" })
+    ).toBe(false);
+  });
+
+  test("a shadow and a font family within the grammar are attachable", () => {
+    expect(
+      attachable("boxShadow", {
+        type: "layers",
+        value: [
+          {
+            type: "shadow",
+            position: "outset",
+            offsetX: px(1),
+            offsetY: px(2),
+            blur: px(3),
+            color: { type: "rgb", r: 0, g: 0, b: 0, alpha: 0.5 },
+          },
+        ],
+      })
+    ).toBe(true);
+    expect(
+      attachable("fontFamily", { type: "fontFamily", value: ["Inter"] })
+    ).toBe(true);
+  });
+
+  test("tokenAttachable is false when one declaration at a non-base breakpoint or a :hover state fails", () => {
+    const fine = decl("color", { type: "keyword", value: "red" });
+    expect(
+      tokenAttachable(
+        "token",
+        [
+          fine,
+          decl("backgroundImage", url("https://x.example/a.png"), {
+            breakpointId: "bp767",
+          }),
+        ],
+        assets
+      )
+    ).toBe(false);
+    expect(
+      tokenAttachable(
+        "token",
+        [
+          fine,
+          decl("backgroundImage", unparsed("url(a.png)"), { state: ":hover" }),
+        ],
+        assets
+      )
+    ).toBe(false);
+  });
+
+  test("tokenAttachable ignores another source's declarations", () => {
+    expect(
+      tokenAttachable(
+        "token",
+        [
+          decl("backgroundImage", url("https://x.example/a.png"), {
+            styleSourceId: "other",
+          }),
+        ],
+        assets
+      )
+    ).toBe(true);
+  });
+
+  test("a token with a ::placeholder declaration is not attachable (P1: the state is checked)", () => {
+    expect(
+      tokenAttachable(
+        "token",
+        [
+          decl(
+            "color",
+            { type: "keyword", value: "red" },
+            { state: "::placeholder" }
+          ),
+        ],
+        assets
+      )
+    ).toBe(false);
+    expect(
+      tokenAttachable(
+        "token",
+        [decl("color", { type: "keyword", value: "red" }, { state: ":hover" })],
+        assets
+      )
+    ).toBe(true);
+  });
+
+  test("declaresImageWidth: width, inlineSize, objectFit or aspectRatio at any breakpoint or state, not minWidth or maxWidth", () => {
+    const sources = new Set(["token"]);
+    for (const property of [
+      "width",
+      "inlineSize",
+      "objectFit",
+      "aspectRatio",
+    ]) {
+      expect(
+        declaresImageWidth(sources, [
+          decl(property, px(10), { breakpointId: "bp767", state: ":hover" }),
+        ]),
+        property
+      ).toBe(true);
+    }
+    for (const property of ["minWidth", "maxWidth", "height"]) {
+      expect(
+        declaresImageWidth(sources, [decl(property, px(10))]),
+        property
+      ).toBe(false);
+    }
+    expect(
+      declaresImageWidth(new Set(["other"]), [decl("width", px(10))])
+    ).toBe(false);
+  });
+});
+
+describe("the image fix's triggers and its own width (code review items 1 and 3)", () => {
+  const decl = (
+    styleSourceId: string,
+    property: string,
+    value: StyleValue
+  ): StyleDecl => ({
+    styleSourceId,
+    breakpointId: "bp767",
+    property: property as StyleDecl["property"],
+    value,
+  });
+  const fit: StyleValue = { type: "keyword", value: "fit-content" };
+
+  test("a height or block size triggers, auto does not", () => {
+    expect(triggersImageFix("height", px(46))).toBe(true);
+    expect(triggersImageFix("blockSize", px(46))).toBe(true);
+    expect(triggersImageFix("height", { type: "keyword", value: "auto" })).toBe(
+      false
+    );
+    expect(triggersImageFix("height", { type: "keyword", value: "AUTO" })).toBe(
+      false
+    );
+    expect(triggersImageFix("maxHeight", px(46))).toBe(false);
+  });
+
+  test("width: fit-content in the image's own local source blocks nothing; elsewhere it blocks", () => {
+    const sources = new Set(["local", "token"]);
+    expect(isFitContent(fit)).toBe(true);
+    expect(
+      declaresImageWidth(sources, [decl("local", "width", fit)], "local")
+    ).toBe(false);
+    expect(declaresImageWidth(sources, [decl("local", "width", fit)])).toBe(
+      true
+    );
+    expect(
+      declaresImageWidth(sources, [decl("token", "width", fit)], "local")
+    ).toBe(true);
+    expect(
+      declaresImageWidth(sources, [decl("local", "width", px(20))], "local")
+    ).toBe(true);
+    expect(
+      declaresImageWidth(sources, [decl("local", "inlineSize", fit)], "local")
+    ).toBe(true);
   });
 });

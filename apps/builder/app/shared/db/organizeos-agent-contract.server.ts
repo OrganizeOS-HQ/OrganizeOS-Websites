@@ -6,6 +6,7 @@
 // is strict, so an unknown key is refused before anything runs.
 import { z } from "zod";
 import {
+  AGENT_ATTACH_MAX_ELEMENTS,
   detailOf,
   type AgentRefusalReason,
 } from "./organizeos-agent-rules.server";
@@ -149,6 +150,22 @@ export const agentArgs = {
   website_duplicate_element: z.object({ pageId: id, elementId: id }).strict(),
   website_delete_element: z.object({ pageId: id, elementId: id }).strict(),
   website_restore_snapshot: z.object({}).strict(),
+  // token reuse plan (OrganizeOS 2026-12-09), task A1-5: one of the site's
+  // tokens on up to 50 elements of a page, or off them with detach: true
+  website_attach_token: z
+    .object({
+      pageId: id,
+      tokenId: id,
+      elementIds: z
+        .array(id)
+        .min(1)
+        .max(AGENT_ATTACH_MAX_ELEMENTS)
+        .refine((ids) => new Set(ids).size === ids.length, {
+          message: "each id once",
+        }),
+      detach: z.boolean().optional(),
+    })
+    .strict(),
 } as const;
 
 export type AgentArgs = {

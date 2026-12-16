@@ -16,6 +16,10 @@ import * as csstree from "css-tree";
 import { generateWebstudioComponent } from "@webstudio-is/react-sdk";
 import type { BuilderState } from "@webstudio-is/project-build/state";
 import {
+  executeBuilderRuntimeOperation,
+  type BuilderRuntimeMutation,
+} from "@webstudio-is/project-build/runtime";
+import {
   createScope,
   generateCss,
   generatePageMeta,
@@ -315,6 +319,7 @@ const acceptedRuns = Object.entries(outcomes as Record<string, string>)
         tool === undefined
           ? undefined
           : mappedOperationTools[id]?.duplicateSourceId,
+      attach: tool === undefined ? undefined : mappedOperationTools[id]?.attach,
     };
   });
 
@@ -330,7 +335,14 @@ describe("what an accepted write publishes", () => {
 
   test.each(acceptedRuns)(
     "$key",
-    async ({ id, tool, textTargetId, styleTargetId, duplicateSourceId }) => {
+    async ({
+      id,
+      tool,
+      textTargetId,
+      styleTargetId,
+      duplicateSourceId,
+      attach,
+    }) => {
       const ran = await runOperationOnFixture(id, operationInputs[id]);
       if (ran.kind !== "mutation") {
         throw new Error(`${id} did not run: ${ran.code}`);
@@ -343,6 +355,7 @@ describe("what an accepted write publishes", () => {
         textTargetId,
         styleTargetId,
         duplicateSourceId,
+        attach,
       });
       if (filtered.ok === false) {
         throw new Error(`${id} was refused: ${filtered.refusal.reason}`);
@@ -372,7 +385,12 @@ describe("what an accepted write publishes", () => {
   <ul class="features"><li>Door knocking</li><li>Phone banks</li></ul>
 </section>`;
     const prepared = prepareAgentFragment(html, {
-      existingTokenNames: new Set(["brand"]),
+      existingTokens: new Map([
+        [
+          "brand",
+          { id: "brandToken", attachable: true, setsImageWidth: false },
+        ],
+      ]),
       breakpoints: fixture.state.breakpoints!,
       imageAssetIds: fixture.imageAssetIds,
       existingIdValues: new Set(),
@@ -412,7 +430,9 @@ describe("what an accepted write publishes", () => {
 const insertHtml = async (html: string) => {
   const fixture = loadAgentFixture();
   const prepared = prepareAgentFragment(html, {
-    existingTokenNames: new Set(["brand"]),
+    existingTokens: new Map([
+      ["brand", { id: "brandToken", attachable: true, setsImageWidth: false }],
+    ]),
     breakpoints: fixture.state.breakpoints!,
     imageAssetIds: fixture.imageAssetIds,
     existingIdValues: new Set(),
@@ -596,6 +616,203 @@ describe("page meta (plan amendment B9)", () => {
     expect(filtered.ok).toBe(true);
     if (filtered.ok) {
       expectLiteral(metaOf(filtered.after, "about"));
+    }
+  });
+});
+
+describe("token reuse and the image fix publish as the person's own styles (plan 2026-12-09, A1-8, P4)", () => {
+  /**
+   * A context like the write module's, written by hand: the fixture's tokens
+   * by name, each taken as attachable (brand is). The write path's own
+   * computation is covered in the write test.
+   */
+  const contextOf = (
+    state: BuilderState,
+    imageAssetIds: ReadonlySet<string>
+  ) => ({
+    existingTokens: new Map(
+      Array.from(state.styleSources?.values() ?? []).flatMap((source) =>
+        source.type === "token"
+          ? [
+              [
+                source.name,
+                { id: source.id, attachable: true, setsImageWidth: false },
+              ] as const,
+            ]
+          : []
+      )
+    ),
+    breakpoints: state.breakpoints!,
+    imageAssetIds,
+    existingIdValues: new Set<string>(),
+  });
+
+  const attachOn = (
+    state: BuilderState,
+    imageAssetIds: ReadonlySet<string>,
+    tokenId: string,
+    instanceId: string
+  ) => {
+    const mutation = executeBuilderRuntimeOperation({
+      id: "designTokens.attach",
+      state,
+      input: {
+        designTokenId: tokenId,
+        instanceIds: [instanceId],
+        position: "before-local",
+      },
+      context: {
+        createId: () => "unused",
+        projectId: "fixture-project",
+        projectVersion: 7,
+      },
+    }) as BuilderRuntimeMutation<Record<string, unknown>>;
+    const filtered = filterAgentPayload({
+      tool: "website_attach_token",
+      before: state,
+      payload: mutation.payload,
+      imageAssetIds,
+      attach: {
+        tokenId,
+        targetIds: new Set([instanceId]),
+        detach: false,
+      },
+    });
+    if (filtered.ok === false) {
+      throw new Error(filtered.refusal.reason);
+    }
+    return filtered.after;
+  };
+
+  /** The declarations of the rule for this class, outside any state. */
+  const declarationsOf = (cssText: string, className: string) => {
+    const found: string[] = [];
+    csstree.walk(csstree.parse(cssText), (node) => {
+      if (
+        node.type === "Rule" &&
+        csstree.generate(node.prelude) === `.${className}`
+      ) {
+        csstree.walk(node.block, (inner) => {
+          if (inner.type === "Declaration") {
+            found.push(
+              `${inner.property}:${csstree.generate(inner.value).trim()}`
+            );
+          }
+        });
+      }
+    });
+    return found;
+  };
+
+  const userClassOf = (state: BuilderState, instanceId: string) => {
+    const css = generateCss({
+      assets: state.assets ?? new Map(),
+      instances: state.instances ?? new Map(),
+      props: state.props ?? new Map(),
+      breakpoints: state.breakpoints ?? new Map(),
+      styles: state.styles ?? new Map(),
+      styleSourceSelections: state.styleSourceSelections ?? new Map(),
+      componentMetas,
+      assetBaseUrl: "/cgi/asset/",
+      atomic: false,
+    });
+    const className = css.classes.get(instanceId)?.at(-1);
+    expect(className).toMatch(/^w-/);
+    return declarationsOf(css.cssText, className!);
+  };
+
+  test("an inserted class and an attached token publish as the token's declarations on a generated class, never as the class", async () => {
+    const fixture = loadAgentFixture();
+    const prepared = prepareAgentFragment(
+      '<section><p class="brand">Hi</p><img src="asset:img1" alt="" style="height:46px"></section>',
+      contextOf(fixture.state, fixture.imageAssetIds)
+    );
+    if (prepared.ok === false) {
+      throw new Error(prepared.refusal.reason);
+    }
+    expect(prepared.value.attachedTokenCount).toBe(1);
+    const ran = await runOperationOnFixture("instances.insertFragment", {
+      parentInstanceId: "homeBody",
+      fragment: prepared.value.fragment,
+      mode: "append",
+    });
+    if (ran.kind !== "mutation") {
+      throw new Error(ran.code);
+    }
+    const filtered = filterAgentPayload({
+      tool: "website_insert_html",
+      before: ran.state,
+      payload: ran.mutation.payload,
+      imageAssetIds: ran.imageAssetIds,
+    });
+    if (filtered.ok === false) {
+      throw new Error(filtered.refusal.reason);
+    }
+    const inserted = withoutPersonCode(filtered.after);
+    checkGenerated(inserted);
+    const created = Array.from(inserted.instances!.values()).filter(
+      (instance) => ran.state.instances!.has(instance.id) === false
+    );
+    const paragraph = created.find((instance) => instance.tag === "p")!;
+    const image = created.find((instance) => instance.component === "Image")!;
+    expect(inserted.styleSourceSelections!.get(paragraph.id)?.values).toEqual([
+      "brandToken",
+    ]);
+    expect(userClassOf(inserted, paragraph.id)).toEqual(
+      expect.arrayContaining(["color:navy", "font-weight:600"])
+    );
+    expect(userClassOf(inserted, image.id)).toEqual(
+      expect.arrayContaining(["height:46px", "width:fit-content"])
+    );
+    for (const atomic of [true, false]) {
+      const { code } = generate(inserted, atomic);
+      expect(code).not.toMatch(/\bbrand\b/);
+    }
+    for (const html of await renderPages(inserted)) {
+      expect(html).not.toMatch(/\bbrand\b/);
+    }
+
+    // then the attach plan puts brand on the person's heading
+    const attached = withoutPersonCode(
+      attachOn(filtered.after, ran.imageAssetIds, "brandToken", "heading")
+    );
+    checkGenerated(attached);
+    expect(userClassOf(attached, "heading")).toEqual(
+      expect.arrayContaining(["color:navy", "font-weight:600"])
+    );
+    expect(generate(attached, false).code).not.toMatch(/\bbrand\b/);
+  });
+
+  test("a token carrying one of the site's images publishes only the project's asset path as a url (R-A2)", () => {
+    const fixture = loadAgentFixture();
+    const state = withoutPersonCode(fixture.state);
+    state.styleSources!.set("assetToken", {
+      type: "token",
+      id: "assetToken",
+      name: "hero",
+    });
+    state.styles!.set("assetToken:base:backgroundImage:", {
+      styleSourceId: "assetToken",
+      breakpointId: "base",
+      property: "backgroundImage",
+      value: {
+        type: "layers",
+        value: [{ type: "image", value: { type: "asset", value: "img1" } }],
+      },
+    });
+    const attached = attachOn(
+      state,
+      fixture.imageAssetIds,
+      "assetToken",
+      "heading"
+    );
+    for (const atomic of [true, false]) {
+      const { css } = generate(attached, atomic);
+      const urls = Array.from(css.matchAll(/url\(([^)]*)\)/gi), (m) => m[1]);
+      expect(urls.length, String(atomic)).toBeGreaterThan(0);
+      for (const url of urls) {
+        expect(url.replaceAll('"', "")).toMatch(/^\/cgi\/asset\/[^/]+$/);
+      }
     }
   });
 });
