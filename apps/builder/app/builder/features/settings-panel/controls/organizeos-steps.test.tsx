@@ -21,6 +21,7 @@ import { $ } from "@organizeos/site-components/site-templates";
 import formsBody from "../../../../../../../packages/sdk-components-organizeos/src/__fixtures__/forms.json";
 import {
   $organizeosSite,
+  $propValuesByInstanceSelector,
   $registeredComponentMetas,
   getInstanceKey,
   registerComponentLibrary,
@@ -349,6 +350,13 @@ describe("the Steps and Show rows", () => {
     await userEvent.click(buttonNamed(host, "Step 2") as HTMLElement);
     await settle();
     expect($dataSourceVariables.get().get(variableId as string)).toBe(2);
+    // the root's computed step, which the canvas renders from
+    expect(
+      $propValuesByInstanceSelector
+        .get()
+        .get(getInstanceKey([rootId, "bodyId"]))
+        ?.get("step")
+    ).toBe(2);
     expect($props.get()).toBe(props);
     expect(serverSyncStore.transactionManager.currentStack.length).toBe(depth);
     expect(
