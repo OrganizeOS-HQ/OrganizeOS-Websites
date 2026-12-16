@@ -1,11 +1,32 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { toValue } from "@webstudio-is/css-engine";
+
+// One test hands prepareAgentFragment its own importer output; every other
+// test runs the real importer.
+const importer = vi.hoisted(() => ({
+  override: undefined as undefined | (() => unknown),
+}));
+vi.mock("@webstudio-is/project-build/runtime", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@webstudio-is/project-build/runtime")
+    >();
+  return {
+    ...actual,
+    generateFragmentFromHtml: (html: string) =>
+      importer.override === undefined
+        ? actual.generateFragmentFromHtml(html)
+        : importer.override(),
+  };
+});
 import type { Breakpoint, WebstudioFragment } from "@webstudio-is/sdk";
 import {
   checkAgentFragment,
   prepareAgentFragment,
+  type AgentExistingToken,
   type AgentFragmentContext,
 } from "./organizeos-agent-fragment.server";
+import { styleDeclarationAllowed } from "./organizeos-agent-styles.server";
 
 const breakpoints = new Map<string, Breakpoint>([
   ["base", { id: "base", label: "" }],
@@ -14,8 +35,19 @@ const breakpoints = new Map<string, Breakpoint>([
   ["bp479", { id: "bp479", label: "Mobile portrait", maxWidth: 479 }],
 ]);
 
+/** The site's tokens by name: an attachable token with its name as id, unless given. */
+const tokens = (
+  entries: Record<string, Partial<AgentExistingToken>>
+): ReadonlyMap<string, AgentExistingToken> =>
+  new Map(
+    Object.entries(entries).map(([name, token]) => [
+      name,
+      { id: name, attachable: true, setsImageWidth: false, ...token },
+    ])
+  );
+
 const context: AgentFragmentContext = {
-  existingTokenNames: new Set(["brand"]),
+  existingTokens: tokens({ brand: { id: "brandToken" } }),
   breakpoints,
   imageAssetIds: new Set(["img1"]),
   existingIdValues: new Set(["taken"]),
@@ -789,5 +821,411 @@ describe("the adversarial review", () => {
       "noreferrer noopener"
     );
     expect(relOf('<a href="/x" target="_self">x</a>')).toBe(undefined);
+  });
+});
+
+describe("token reuse on insert (plan 2026-12-09, A1-3, R-A1, R-A7)", () => {
+  const withTokens = (
+    entries: Record<string, Partial<AgentExistingToken>>
+  ): AgentFragmentContext => ({ ...context, existingTokens: tokens(entries) });
+  const tokenNames = (
+    fragment: WebstudioFragment,
+    instanceId: string
+  ): string[] => {
+    const selection = fragment.styleSourceSelections.find(
+      (item) => item.instanceId === instanceId
+    );
+    return (selection?.values ?? []).map((value) => {
+      const source = fragment.styleSources.find((item) => item.id === value);
+      return source?.type === "token"
+        ? `${fragment.referenceTokenIds?.includes(value) ? "ref " : ""}${source.name}`
+        : "local";
+    });
+  };
+  const only = (fragment: WebstudioFragment) => {
+    const [instance] = fragment.instances;
+    return instance.id;
+  };
+
+  test("a class naming one attachable token attaches it as a reference, and writes no prop", () => {
+    const prepared = accept('<p class="brand">x</p>');
+    const { fragment } = prepared;
+    expect(fragment.props).toEqual([]);
+    const references = fragment.styleSources.filter(
+      (source) => source.type === "token"
+    );
+    expect(references).toHaveLength(1);
+    expect(references[0]).toMatchObject({ type: "token", name: "brand" });
+    expect(fragment.referenceTokenIds).toEqual([references[0].id]);
+    expect(fragment.styleSourceSelections).toEqual([
+      { instanceId: only(fragment), values: [references[0].id] },
+    ]);
+    expect(fragment.styles).toEqual([]);
+    expect(prepared.attachedTokenCount).toBe(1);
+    expect(prepared.droppedClassCount).toBe(0);
+    expect(prepared.droppedClassNames).toEqual([]);
+    expect(prepared.tokenCount).toBe(0);
+  });
+
+  test("the same with a style block (the resolved path) and without one (the plain-prop path)", () => {
+    for (const html of [
+      '<p class="brand">x</p>',
+      '<style>.other{color:red}</style><p class="brand">x</p>',
+    ]) {
+      const prepared = accept(html);
+      expect(prepared.attachedTokenCount, html).toBe(1);
+      expect(prepared.fragment.props, html).toEqual([]);
+      expect(prepared.fragment.referenceTokenIds, html).toHaveLength(1);
+    }
+  });
+
+  test("two elements naming one token share one reference and count 2", () => {
+    const prepared = accept('<p class="brand">x</p><p class="brand">y</p>');
+    expect(prepared.fragment.referenceTokenIds).toHaveLength(1);
+    expect(prepared.attachedTokenCount).toBe(2);
+    const [ref] = prepared.fragment.referenceTokenIds!;
+    expect(
+      prepared.fragment.styleSourceSelections.map((item) => item.values)
+    ).toEqual([[ref], [ref]]);
+  });
+
+  test("a name given twice on one element attaches once", () => {
+    const prepared = accept('<p class="brand brand">x</p>');
+    expect(prepared.attachedTokenCount).toBe(1);
+    expect(prepared.fragment.styleSourceSelections[0].values).toHaveLength(1);
+  });
+
+  test("existing tokens keep class order", () => {
+    const prepared = accept(
+      '<p class="b2 brand">x</p>',
+      withTokens({ brand: {}, b2: {} })
+    );
+    expect(tokenNames(prepared.fragment, only(prepared.fragment))).toEqual([
+      "ref b2",
+      "ref brand",
+    ]);
+  });
+
+  test("order on an element: existing tokens, then new tokens, then the local source; x is listed (R-A1)", () => {
+    const prepared = accept(
+      '<style>.newa{color:red}</style><p class="newa brand x" style="margin:0">y</p>'
+    );
+    expect(tokenNames(prepared.fragment, only(prepared.fragment))).toEqual([
+      "ref brand",
+      "newa",
+      "local",
+    ]);
+    expect(prepared.attachedTokenCount).toBe(1);
+    expect(prepared.tokenCount).toBe(1);
+    expect(prepared.droppedClassCount).toBe(1);
+    expect(prepared.droppedClassNames).toEqual(["x"]);
+  });
+
+  test("the plan's table row: b2, newa, brand and x with a style attribute", () => {
+    const prepared = accept(
+      '<style>.newa{color:red}</style><p class="b2 newa brand x" style="margin:0">y</p>',
+      withTokens({ brand: {}, b2: {} })
+    );
+    expect(tokenNames(prepared.fragment, only(prepared.fragment))).toEqual([
+      "ref b2",
+      "ref brand",
+      "newa",
+      "local",
+    ]);
+    expect(prepared.attachedTokenCount).toBe(2);
+    expect(prepared.tokenCount).toBe(1);
+    expect(prepared.droppedClassCount).toBe(1);
+    expect(prepared.droppedClassNames).toEqual(["x"]);
+  });
+
+  test("a name two tokens share is dropped and listed, not refused", () => {
+    const prepared = accept(
+      '<p class="twice">x</p>',
+      withTokens({ twice: { id: undefined } })
+    );
+    expect(prepared.attachedTokenCount).toBe(0);
+    expect(prepared.droppedClassCount).toBe(1);
+    expect(prepared.droppedClassNames).toEqual(["twice"]);
+    expect(prepared.fragment.referenceTokenIds).toBeUndefined();
+  });
+
+  test("a token that is not attachable is dropped and listed, not refused", () => {
+    const prepared = accept(
+      '<p class="remote">x</p>',
+      withTokens({ remote: { attachable: false } })
+    );
+    expect(prepared.attachedTokenCount).toBe(0);
+    expect(prepared.droppedClassNames).toEqual(["remote"]);
+  });
+
+  test("a dotted name equal to a token is dropped and not listed (the list holds no dot)", () => {
+    const prepared = accept(
+      '<p class="card.active">x</p>',
+      withTokens({ "card.active": {} })
+    );
+    expect(prepared.attachedTokenCount).toBe(0);
+    expect(prepared.droppedClassCount).toBe(1);
+    expect(prepared.droppedClassNames).toEqual([]);
+  });
+
+  test("a 65-character name is counted and not listed", () => {
+    const name = `a${"b".repeat(64)}`;
+    const prepared = accept(`<p class="${name}">x</p>`);
+    expect(prepared.droppedClassCount).toBe(1);
+    expect(prepared.droppedClassNames).toEqual([]);
+  });
+
+  test("21 distinct unknown names list the first 20 and count 21", () => {
+    const names = Array.from({ length: 21 }, (_, index) => `n${index}`);
+    const prepared = accept(`<p class="${names.join(" ")}">x</p>`);
+    expect(prepared.droppedClassCount).toBe(21);
+    expect(prepared.droppedClassNames).toEqual(names.slice(0, 20));
+  });
+
+  test("compound parts: card attaches and card.active is created", () => {
+    const prepared = accept(
+      '<style>.card.active{color:red}</style><div class="card active">x</div>',
+      withTokens({ card: {} })
+    );
+    expect(tokenNames(prepared.fragment, only(prepared.fragment))).toEqual([
+      "ref card",
+      "card.active",
+    ]);
+    expect(prepared.droppedClassNames).toEqual(["active"]);
+  });
+
+  test("nested rules (P6): repeating markup attaches card, drops title and never attaches card__title", () => {
+    const prepared = accept(
+      '<div class="card"><p class="title">x</p></div>',
+      withTokens({ card: {}, card__title: {} })
+    );
+    const [outer, inner] = prepared.fragment.instances;
+    expect(tokenNames(prepared.fragment, outer.id)).toEqual(["ref card"]);
+    expect(tokenNames(prepared.fragment, inner.id)).toEqual([]);
+    expect(prepared.droppedClassNames).toEqual(["title"]);
+    const named = accept(
+      '<p class="card__title">x</p>',
+      withTokens({ card__title: {} })
+    );
+    expect(named.attachedTokenCount).toBe(1);
+  });
+
+  test("a rule for an existing token's name is still refused token_exists", () => {
+    expect(
+      refusal('<style>.brand{color:red}</style><p class="brand">x</p>')
+    ).toEqual({
+      reason: "token_exists",
+      detail: "brand",
+    });
+  });
+
+  test("30 new tokens and 5 attached are accepted; 31 new are refused", () => {
+    const existing = ["e0", "e1", "e2", "e3", "e4"];
+    const ctx = withTokens(
+      Object.fromEntries(existing.map((name) => [name, {}]))
+    );
+    const html = (count: number) =>
+      `<style>${Array.from({ length: count }, (_, index) => `.c${index}{color:red}`).join("")}</style>` +
+      `<p class="${Array.from({ length: count }, (_, index) => `c${index}`).join(" ")} ${existing.join(" ")}">x</p>`;
+    const prepared = accept(html(30), ctx);
+    expect(prepared.tokenCount).toBe(30);
+    expect(prepared.attachedTokenCount).toBe(5);
+    expect(refusal(html(31), ctx)).toEqual({ reason: "too_many_tokens" });
+  });
+
+  test("the prepared fragment fed back to checkAgentFragment is refused data_not_allowed (references come after the check)", () => {
+    const prepared = accept('<p class="brand">x</p>');
+    expect(checkAgentFragment(prepared.fragment, context)).toMatchObject({
+      ok: false,
+      refusal: { reason: "data_not_allowed" },
+    });
+  });
+
+  test("reference ids never equal a fragment source id", () => {
+    const fragment: WebstudioFragment = {
+      children: [{ type: "id", value: "a" }],
+      instances: [
+        {
+          type: "instance",
+          id: "a",
+          component: "ws:element",
+          tag: "p",
+          children: [{ type: "text", value: "x" }],
+        },
+      ],
+      props: [
+        {
+          id: "a:class",
+          instanceId: "a",
+          name: "class",
+          type: "string",
+          value: "brand",
+        },
+      ],
+      dataSources: [],
+      resources: [],
+      assets: [],
+      breakpoints: [{ id: "base", label: "" }],
+      styleSources: [{ type: "token", id: "agent-ref-0", name: "fresh" }],
+      styleSourceSelections: [{ instanceId: "a", values: ["agent-ref-0"] }],
+      styles: [
+        {
+          styleSourceId: "agent-ref-0",
+          breakpointId: "base",
+          property: "color",
+          value: { type: "keyword", value: "red" },
+        },
+      ],
+    };
+    importer.override = () => structuredClone(fragment);
+    let prepared;
+    try {
+      prepared = accept("<p>ignored</p>");
+    } finally {
+      importer.override = undefined;
+    }
+    expect(prepared.attachedTokenCount).toBe(1);
+    const [reference] = prepared.fragment.referenceTokenIds!;
+    expect(reference).not.toBe("agent-ref-0");
+    expect(prepared.fragment.styleSourceSelections[0].values).toEqual([
+      reference,
+      "agent-ref-0",
+    ]);
+    const ids = prepared.fragment.styleSources.map((source) => source.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("the image fix on insert (plan 2026-12-09, A1-3, R-A5, P2, P3)", () => {
+  const fitContent = { type: "keyword", value: "fit-content" };
+  const widthsOf = (html: string, ctx: AgentFragmentContext = context) => {
+    const { fragment } = accept(html, ctx);
+    const image = fragment.instances.find(
+      (instance) => instance.component === "Image"
+    )!;
+    const selection = fragment.styleSourceSelections.find(
+      (item) => item.instanceId === image.id
+    );
+    const local = selection?.values.find(
+      (value) =>
+        fragment.styleSources.find((source) => source.id === value)?.type ===
+        "local"
+    );
+    return {
+      fragment,
+      selection: selection?.values ?? [],
+      local,
+      added: fragment.styles.filter(
+        (style) =>
+          style.styleSourceId === local &&
+          style.property === "width" &&
+          JSON.stringify(style.value) === JSON.stringify(fitContent)
+      ),
+    };
+  };
+  const baseOf = (fragment: WebstudioFragment) =>
+    fragment.breakpoints.find(
+      (breakpoint) =>
+        breakpoint.minWidth === undefined && breakpoint.maxWidth === undefined
+    )!.id;
+
+  test("an inline height adds width: fit-content at the base in the image's local source", () => {
+    const { fragment, added } = widthsOf(
+      '<img src="asset:img1" alt="" style="height:46px">'
+    );
+    expect(added).toHaveLength(1);
+    expect(added[0].breakpointId).toBe(baseOf(fragment));
+    expect(added[0].state).toBeUndefined();
+    expect(styleDeclarationAllowed(added[0].property, added[0].value)).toBe(
+      true
+    );
+  });
+
+  test("a height in a new token at a breakpoint and :hover gets the fix there, in a created local source appended last", () => {
+    const { fragment, selection, local, added } = widthsOf(
+      '<style>@media (max-width: 767px){.pic:hover{height:46px}}</style><img class="pic" src="asset:img1" alt="">'
+    );
+    expect(local).toBeDefined();
+    expect(selection.at(-1)).toBe(local);
+    expect(added).toHaveLength(1);
+    const breakpoint = fragment.breakpoints.find(
+      (item) => item.id === added[0].breakpointId
+    );
+    expect(breakpoint?.maxWidth).toBe(767);
+    expect(added[0].state).toBe(":hover");
+  });
+
+  test("block-size triggers; min-height and max-height do not (P3)", () => {
+    expect(
+      widthsOf('<img src="asset:img1" alt="" style="block-size:46px">').added
+    ).toHaveLength(1);
+    for (const css of ["min-height:46px", "max-height:46px"]) {
+      expect(
+        widthsOf(`<img src="asset:img1" alt="" style="${css}">`).added,
+        css
+      ).toHaveLength(0);
+    }
+  });
+
+  test("width, inline-size, object-fit or aspect-ratio in the local source, or in a new token at any breakpoint, blocks", () => {
+    for (const css of [
+      "width:20px",
+      "inline-size:20px",
+      "object-fit:cover",
+      "aspect-ratio:1",
+    ]) {
+      expect(
+        widthsOf(`<img src="asset:img1" alt="" style="height:46px;${css}">`)
+          .added,
+        css
+      ).toHaveLength(0);
+      expect(
+        widthsOf(
+          `<style>@media (max-width: 479px){.w{${css}}}</style><img class="w" src="asset:img1" alt="" style="height:46px">`
+        ).added,
+        css
+      ).toHaveLength(0);
+    }
+  });
+
+  test("min-width and max-width do not block", () => {
+    for (const css of ["min-width:20px", "max-width:50%"]) {
+      expect(
+        widthsOf(`<img src="asset:img1" alt="" style="height:46px;${css}">`)
+          .added,
+        css
+      ).toHaveLength(1);
+    }
+  });
+
+  test("a referenced token that sets an image width blocks", () => {
+    expect(
+      widthsOf(
+        '<img class="wide" src="asset:img1" alt="" style="height:46px">',
+        {
+          ...context,
+          existingTokens: tokens({ wide: { setsImageWidth: true } }),
+        }
+      ).added
+    ).toHaveLength(0);
+  });
+
+  test("a height only in a referenced token adds nothing", () => {
+    const { added, local } = widthsOf(
+      '<img class="tall" src="asset:img1" alt="">',
+      { ...context, existingTokens: tokens({ tall: {} }) }
+    );
+    expect(local).toBeUndefined();
+    expect(added).toHaveLength(0);
+  });
+
+  test("an image with no height, and a div with a height, get nothing", () => {
+    expect(
+      widthsOf('<img src="asset:img1" alt="" style="margin:0">').added
+    ).toHaveLength(0);
+    const { fragment } = accept('<div style="height:46px">x</div>');
+    expect(fragment.styles.some((style) => style.property === "width")).toBe(
+      false
+    );
   });
 });

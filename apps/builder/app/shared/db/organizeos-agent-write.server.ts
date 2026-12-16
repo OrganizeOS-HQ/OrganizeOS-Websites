@@ -39,6 +39,7 @@ import {
   styles as stylesSchema,
   type Instance,
   type Prop,
+  type StyleDecl,
 } from "@webstudio-is/sdk";
 import { commitBuildTransactions } from "~/services/api-build.server";
 import {
@@ -59,7 +60,10 @@ import {
   type AgentFailure,
   type AgentWriteCommon,
 } from "./organizeos-agent-contract.server";
-import { prepareAgentFragment } from "./organizeos-agent-fragment.server";
+import {
+  prepareAgentFragment,
+  type AgentExistingToken,
+} from "./organizeos-agent-fragment.server";
 import {
   AGENT_WRITABLE_NAMESPACES,
   filterAgentPayload,
@@ -95,8 +99,12 @@ import {
   snapshotClientOf,
   type AgentSnapshotClient,
 } from "./organizeos-agent-snapshot.server";
-import { stylePropertyAllowed } from "./organizeos-agent-styles.server";
-import { parseAgentDeclarations } from "./organizeos-agent-styles.server";
+import {
+  declaresImageWidth,
+  parseAgentDeclarations,
+  stylePropertyAllowed,
+  tokenAttachable,
+} from "./organizeos-agent-styles.server";
 import { readLiveProjectId } from "./organizeos-agent.server";
 
 export type AgentWriteOperation = AgentWriteTool;
@@ -196,6 +204,63 @@ const propsOf = (state: BuilderState, instanceId: string) => {
     }
   }
   return byName;
+};
+
+/** Each style source's declarations, indexed once per build. */
+const stylesBySource = (state: BuilderState) => {
+  const index = new Map<string, StyleDecl[]>();
+  for (const style of state.styles?.values() ?? []) {
+    const list = index.get(style.styleSourceId) ?? [];
+    list.push(style);
+    index.set(style.styleSourceId, list);
+  }
+  return index;
+};
+
+/**
+ * The project's tokens by name, for the insert's class step (token reuse
+ * plan, A1-6): the id only when the name is unique, and whether the token
+ * may be attached and sets an image's width, each computed only for a name
+ * the insert reads (plan amendment P8).
+ */
+const existingTokensOf = (
+  agent: AgentBuild
+): ReadonlyMap<string, AgentExistingToken> => {
+  const idsByName = new Map<string, string[]>();
+  for (const source of agent.state.styleSources?.values() ?? []) {
+    if (source.type === "token") {
+      idsByName.set(source.name, [
+        ...(idsByName.get(source.name) ?? []),
+        source.id,
+      ]);
+    }
+  }
+  let index: Map<string, StyleDecl[]> | undefined;
+  const stylesOf = (id: string) => {
+    index ??= stylesBySource(agent.state);
+    return index.get(id) ?? [];
+  };
+  const tokens = new Map<string, AgentExistingToken>();
+  for (const [name, ids] of idsByName) {
+    const id = ids.length === 1 ? ids[0] : undefined;
+    let attachable: boolean | undefined;
+    let setsImageWidth: boolean | undefined;
+    tokens.set(name, {
+      id,
+      get attachable() {
+        attachable ??=
+          id !== undefined &&
+          tokenAttachable(id, stylesOf(id), agent.imageAssetIds);
+        return attachable;
+      },
+      get setsImageWidth() {
+        setsImageWidth ??=
+          id !== undefined && declaresImageWidth(new Set([id]), stylesOf(id));
+        return setsImageWidth;
+      },
+    });
+  }
+  return tokens;
 };
 
 // --- the tool's input -------------------------------------------------------
@@ -380,12 +445,6 @@ const planInsertHtml = (
   if (isWithText(parent)) {
     return refused("parent_holds_text");
   }
-  const existingTokenNames = new Set<string>();
-  for (const source of state.styleSources?.values() ?? []) {
-    if (source.type === "token") {
-      existingTokenNames.add(source.name);
-    }
-  }
   const existingIdValues = new Set<string>();
   for (const prop of state.props?.values() ?? []) {
     if (prop.name === "id" && prop.type === "string") {
@@ -393,7 +452,7 @@ const planInsertHtml = (
     }
   }
   const prepared = prepareAgentFragment(args.html, {
-    existingTokenNames,
+    existingTokens: existingTokensOf(agent),
     breakpoints: state.breakpoints ?? new Map(),
     imageAssetIds: agent.imageAssetIds,
     existingIdValues,
@@ -445,6 +504,8 @@ const planInsertHtml = (
         droppedCount: fragment.droppedCount,
         droppedClassCount: fragment.droppedClassCount,
         skippedSelectorCount: fragment.skippedSelectorCount,
+        attachedTokenCount: fragment.attachedTokenCount,
+        droppedClassNames: fragment.droppedClassNames,
       };
     },
   });

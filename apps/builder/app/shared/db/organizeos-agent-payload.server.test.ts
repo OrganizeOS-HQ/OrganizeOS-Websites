@@ -1009,7 +1009,12 @@ describe("whole operations", () => {
     const prepared = prepareAgentFragment(
       '<style>.hero{padding:32px}@media (max-width: 767px){.hero{padding:16px}}</style><section class="hero"><h2>Join us</h2><p>Text <a href="/join-us">link</a></p><img src="asset:img1" alt="x"></section>',
       {
-        existingTokenNames: new Set(["brand"]),
+        existingTokens: new Map([
+          [
+            "brand",
+            { id: "brandToken", attachable: true, setsImageWidth: false },
+          ],
+        ]),
         breakpoints: fixture.state.breakpoints!,
         imageAssetIds: fixture.imageAssetIds,
         existingIdValues: new Set(),

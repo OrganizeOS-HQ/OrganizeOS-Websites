@@ -20,13 +20,18 @@ import {
   type WebstudioFragment,
 } from "@webstudio-is/sdk";
 import {
+  AGENT_ATTACHABLE_CLASS_NAME,
   AGENT_HTML_MAX_BYTES,
   AGENT_IMAGE_ASSET_PROPS,
   AGENT_INSERTABLE_TAGS,
   AGENT_MAX_DEPTH,
   AGENT_MAX_INSTANCES,
   AGENT_MAX_NEW_TOKENS,
+  AGENT_REPORTED_CLASS_NAME,
+  AGENT_REPORTED_CLASS_NAMES_MAX,
   AGENT_STYLE_STATES,
+  IMAGE_FIX_BLOCKERS,
+  IMAGE_HEIGHT_PROPERTIES,
   IMAGE_HOLDER,
   attributeAllowed,
   attributeValueAllowed,
@@ -43,9 +48,19 @@ import { styleDeclarationAllowed } from "./organizeos-agent-styles.server";
 
 export type AgentFragmentRefusal = AgentRefusal;
 
+/** One name of the project's design tokens (token reuse plan, A1-3). */
+export type AgentExistingToken = {
+  /** The token's id when its name is unique; undefined when two or more share it. */
+  id: string | undefined;
+  /** tokenAttachable, computed by the write module (when first read). */
+  attachable: boolean;
+  /** declaresImageWidth over this token alone. */
+  setsImageWidth: boolean;
+};
+
 export type AgentFragmentContext = {
-  /** The names of the project's design tokens. */
-  existingTokenNames: ReadonlySet<string>;
+  /** The project's design tokens by name. */
+  existingTokens: ReadonlyMap<string, AgentExistingToken>;
   /** The project's breakpoints. */
   breakpoints: Breakpoints;
   /** This project's assets with type "image". */
@@ -55,17 +70,35 @@ export type AgentFragmentContext = {
 };
 
 export type AgentPreparedFragment = {
-  /** With asset:<id> sources rewritten, class props dropped, skippedSelectors removed. */
+  /**
+   * With asset:<id> sources rewritten, class props dropped, skippedSelectors
+   * removed, existing tokens referenced and image widths added.
+   */
   fragment: WebstudioFragment;
   rootCount: number;
   elementCount: number;
   tokenCount: number;
   droppedCount: number;
+  /** Dropped (element, class name) pairs: names that attached nothing. */
   droppedClassCount: number;
   skippedSelectorCount: number;
+  /** Attached (element, existing token) pairs. */
+  attachedTokenCount: number;
+  /** Distinct dropped names in document order, reportable ones only, first 20. */
+  droppedClassNames: string[];
 };
 
-type CheckedFragment = Omit<AgentPreparedFragment, "droppedCount">;
+type CheckedFragment = Omit<
+  AgentPreparedFragment,
+  "droppedCount" | "attachedTokenCount" | "droppedClassNames"
+> & {
+  /**
+   * Each element's distinct class names, in document order; the attach step
+   * resolves them after the whole check (R-A7). droppedClassCount here counts
+   * only class props that were not text.
+   */
+  classNamesByInstance: Map<string, string[]>;
+};
 
 type Answer<Value> =
   | { ok: true; value: Value }
@@ -279,6 +312,7 @@ export const checkAgentFragment = (
     propsByInstance.set(prop.instanceId, list);
   }
   let droppedClassCount = 0;
+  const classNamesByInstance = new Map<string, string[]>();
   const idValues = new Set(context.existingIdValues);
   const nextProps: Prop[] = [];
   for (const instance of ordered) {
@@ -320,10 +354,14 @@ export const checkAgentFragment = (
       if (prop.name === "class") {
         // A class could hook this element into a person's own script or
         // stylesheet, and styles ride on tokens: no class is ever written.
-        droppedClassCount +=
-          typeof prop.value === "string"
-            ? prop.value.split(/\s+/).filter(Boolean).length
-            : 1;
+        // Its names are kept aside, to attach the site's own tokens.
+        if (typeof prop.value === "string") {
+          classNamesByInstance.set(instance.id, [
+            ...new Set(prop.value.split(/\s+/).filter(Boolean)),
+          ]);
+        } else {
+          droppedClassCount += 1;
+        }
         continue;
       }
       if (attributeValueAllowed(holder, prop.name, prop) === false) {
@@ -419,7 +457,7 @@ export const checkAgentFragment = (
     if (tokenNameAllowed(source.name) === false) {
       return refuse("style_not_allowed", source.name);
     }
-    if (context.existingTokenNames.has(source.name)) {
+    if (context.existingTokens.has(source.name)) {
       return refuse("token_exists", source.name);
     }
     tokenCount += 1;
@@ -471,8 +509,185 @@ export const checkAgentFragment = (
       tokenCount,
       droppedClassCount,
       skippedSelectorCount: skippedSelectors.length,
+      classNamesByInstance,
     },
   };
+};
+
+/** An id no style source of the fragment has, from prefix-0 upwards. */
+const freshSourceId = (fragment: WebstudioFragment, prefix: string) => {
+  const taken = new Set(fragment.styleSources.map((source) => source.id));
+  let index = 0;
+  while (taken.has(`${prefix}-${index}`)) {
+    index += 1;
+  }
+  return `${prefix}-${index}`;
+};
+
+/**
+ * Token reuse (spec 2026-12-09, 4.1 with R-A1 and R-A7; plan A1-3 step 2),
+ * after the whole check: a class name with no rule in this insert that is
+ * exactly the name of one attachable token of the site puts that token on the
+ * element, as a reference source upstream's insert maps to the token's id.
+ * Every other name is dropped and counted, and listed when reportable. The
+ * element's selection is its existing tokens in class order, then its new
+ * tokens, then its local source.
+ */
+const attachExistingTokens = (
+  checked: CheckedFragment,
+  context: AgentFragmentContext
+) => {
+  const { fragment } = checked;
+  const references = new Map<string, string>();
+  const referenceIds: string[] = [];
+  const droppedClassNames: string[] = [];
+  const listed = new Set<string>();
+  let attachedTokenCount = 0;
+  let droppedClassCount = checked.droppedClassCount;
+  const sourceById = new Map(
+    fragment.styleSources.map((source) => [source.id, source])
+  );
+  for (const [instanceId, names] of checked.classNamesByInstance) {
+    const selection = fragment.styleSourceSelections.find(
+      (item) => item.instanceId === instanceId
+    );
+    const ownTokenNames = new Set(
+      (selection?.values ?? []).flatMap((value) => {
+        const source = sourceById.get(value);
+        return source?.type === "token" ? [source.name] : [];
+      })
+    );
+    const attached: string[] = [];
+    for (const name of names) {
+      // a name a rule of this insert made a token of on this element
+      if (ownTokenNames.has(name)) {
+        continue;
+      }
+      const existing = context.existingTokens.get(name);
+      if (
+        AGENT_ATTACHABLE_CLASS_NAME.test(name) &&
+        existing?.id !== undefined &&
+        existing.attachable
+      ) {
+        let referenceId = references.get(name);
+        if (referenceId === undefined) {
+          referenceId = freshSourceId(fragment, "agent-ref");
+          references.set(name, referenceId);
+          referenceIds.push(referenceId);
+          fragment.styleSources.push({ type: "token", id: referenceId, name });
+        }
+        attached.push(referenceId);
+        attachedTokenCount += 1;
+        continue;
+      }
+      droppedClassCount += 1;
+      if (
+        AGENT_REPORTED_CLASS_NAME.test(name) &&
+        listed.has(name) === false &&
+        droppedClassNames.length < AGENT_REPORTED_CLASS_NAMES_MAX
+      ) {
+        listed.add(name);
+        droppedClassNames.push(name);
+      }
+    }
+    if (attached.length === 0) {
+      continue;
+    }
+    if (selection === undefined) {
+      fragment.styleSourceSelections.push({ instanceId, values: attached });
+    } else {
+      selection.values = [...attached, ...selection.values];
+    }
+  }
+  if (referenceIds.length > 0) {
+    fragment.referenceTokenIds = referenceIds;
+  }
+  return { attachedTokenCount, droppedClassCount, droppedClassNames };
+};
+
+/**
+ * The image fix (spec 2026-12-09, 6 with R-A5; plan A1-3 step 3, P2, P3): an
+ * Image given a height by this insert (its local source or one of the
+ * insert's new tokens) and no width, inline size, object fit or aspect ratio
+ * in any source it wears gets width: fit-content in its local source at each
+ * breakpoint and state of that height, so it keeps its shape. A height that
+ * reaches it only through one of the site's tokens adds nothing.
+ */
+const addImageWidthFixes = (
+  fragment: WebstudioFragment,
+  context: AgentFragmentContext
+) => {
+  const references = new Set(fragment.referenceTokenIds ?? []);
+  const sourceById = new Map(
+    fragment.styleSources.map((source) => [source.id, source])
+  );
+  for (const instance of fragment.instances) {
+    if (instance.component !== IMAGE_HOLDER) {
+      continue;
+    }
+    const selection = fragment.styleSourceSelections.find(
+      (item) => item.instanceId === instance.id
+    );
+    if (selection === undefined) {
+      continue;
+    }
+    const own = new Set(
+      selection.values.filter((value) => references.has(value) === false)
+    );
+    const referencedBlocker = selection.values.some((value) => {
+      if (references.has(value) === false) {
+        return false;
+      }
+      const source = sourceById.get(value);
+      return (
+        source?.type === "token" &&
+        context.existingTokens.get(source.name)?.setsImageWidth === true
+      );
+    });
+    const ownStyles = fragment.styles.filter((style) =>
+      own.has(style.styleSourceId)
+    );
+    if (
+      referencedBlocker ||
+      ownStyles.some((style) => IMAGE_FIX_BLOCKERS.has(style.property))
+    ) {
+      continue;
+    }
+    const triggers = new Map<
+      string,
+      { breakpointId: string; state?: string }
+    >();
+    for (const style of ownStyles) {
+      if (IMAGE_HEIGHT_PROPERTIES.has(style.property)) {
+        triggers.set(JSON.stringify([style.breakpointId, style.state ?? ""]), {
+          breakpointId: style.breakpointId,
+          state: style.state,
+        });
+      }
+    }
+    if (triggers.size === 0) {
+      continue;
+    }
+    let localId = selection.values.find(
+      (value) => sourceById.get(value)?.type === "local"
+    );
+    if (localId === undefined) {
+      localId = freshSourceId(fragment, "agent-local");
+      const local = { type: "local" as const, id: localId };
+      fragment.styleSources.push(local);
+      sourceById.set(localId, local);
+      selection.values = [...selection.values, localId];
+    }
+    for (const { breakpointId, state } of triggers.values()) {
+      fragment.styles.push({
+        styleSourceId: localId,
+        breakpointId,
+        property: "width",
+        value: { type: "keyword", value: "fit-content" },
+        ...(state === undefined ? {} : { state }),
+      });
+    }
+  }
 };
 
 const knownTags: ReadonlySet<string> = new Set(tags);
@@ -524,8 +739,17 @@ export const prepareAgentFragment = (
   if (checked.ok === false) {
     return checked;
   }
+  // R-A7: references are added after the whole check, which refuses any
+  // the input carried
+  const { classNamesByInstance: _names, ...value } = checked.value;
+  const attached = attachExistingTokens(checked.value, context);
+  addImageWidthFixes(value.fragment, context);
   return {
     ok: true,
-    value: { ...checked.value, droppedCount: countDroppedTags(html) },
+    value: {
+      ...value,
+      ...attached,
+      droppedCount: countDroppedTags(html),
+    },
   };
 };

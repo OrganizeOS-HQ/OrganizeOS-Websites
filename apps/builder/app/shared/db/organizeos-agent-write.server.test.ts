@@ -239,6 +239,45 @@ describe("each tool", () => {
     });
   });
 
+  test("website_insert_html puts an existing token on a new element through its class (token reuse plan, A1-6)", async () => {
+    const { db, write } = setup();
+    const answer = await write("website_insert_html", {
+      pageId: "home",
+      parentId: "homeBody",
+      position: 0,
+      html: '<p class="brand">Hi</p>',
+    });
+    expect(answer).toMatchObject({
+      ok: true,
+      result: {
+        tokenCount: 0,
+        attachedTokenCount: 1,
+        droppedClassCount: 0,
+        droppedClassNames: [],
+      },
+    });
+    const [id] = (answer as { result: { elementIds: string[] } }).result
+      .elementIds;
+    expect(
+      parseStyleSourceSelections(row(db).styleSourceSelections).get(id)?.values
+    ).toEqual(["brandToken"]);
+    // the reference never became a record of its own
+    expect(parseData(row(db).styleSources)).toEqual(
+      parseData(
+        fixtureBuildRow({ projectId: memoryProjectId, buildId: "x" })
+          .styleSources
+      )
+    );
+    expect(parseStyles(row(db).styles)).toEqual(
+      parseStyles(
+        fixtureBuildRow({ projectId: memoryProjectId, buildId: "x" }).styles
+      )
+    );
+    expect(
+      [...propsOf(db).values()].some((prop) => prop.instanceId === id)
+    ).toBe(false);
+  });
+
   test("website_insert_html inserts the filtered fragment and reports its counts", async () => {
     const { db, commits, write } = setup();
     const answer = await write("website_insert_html", {
@@ -255,6 +294,8 @@ describe("each tool", () => {
       droppedCount: 1,
       droppedClassCount: 1,
       skippedSelectorCount: 0,
+      attachedTokenCount: 0,
+      droppedClassNames: ["nowhere"],
       version: 8,
       undoAvailable: true,
       externalHosts: ["news.example"],

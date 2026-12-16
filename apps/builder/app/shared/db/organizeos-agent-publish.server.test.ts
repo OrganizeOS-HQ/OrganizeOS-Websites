@@ -372,7 +372,12 @@ describe("what an accepted write publishes", () => {
   <ul class="features"><li>Door knocking</li><li>Phone banks</li></ul>
 </section>`;
     const prepared = prepareAgentFragment(html, {
-      existingTokenNames: new Set(["brand"]),
+      existingTokens: new Map([
+        [
+          "brand",
+          { id: "brandToken", attachable: true, setsImageWidth: false },
+        ],
+      ]),
       breakpoints: fixture.state.breakpoints!,
       imageAssetIds: fixture.imageAssetIds,
       existingIdValues: new Set(),
@@ -412,7 +417,9 @@ describe("what an accepted write publishes", () => {
 const insertHtml = async (html: string) => {
   const fixture = loadAgentFixture();
   const prepared = prepareAgentFragment(html, {
-    existingTokenNames: new Set(["brand"]),
+    existingTokens: new Map([
+      ["brand", { id: "brandToken", attachable: true, setsImageWidth: false }],
+    ]),
     breakpoints: fixture.state.breakpoints!,
     imageAssetIds: fixture.imageAssetIds,
     existingIdValues: new Set(),
