@@ -56,6 +56,7 @@ import { motionPresets } from "../organizeos-panel/motion/presets";
 // feeds both.
 import { dropOrgScript } from "../../../../../../packages/cli/src/organizeos-org-script";
 import { findPausedScript } from "./organizeos-publish-paused-script";
+import { setFormSteps } from "../organizeos-panel/form-steps";
 
 /**
  * The org script pause (docs/ORGANIZEOS-FORK.md section 10) must leave every
@@ -165,6 +166,13 @@ const insertEveryBlock = async () => {
     selectInstance([bodyId]);
     expect(await insertOrganizeosBlock(block)).toBe(true);
   }
+  // and a two-step form (two-step forms, Fork 1), as the Steps row makes
+  // one: the Email & SMS updates card, Two
+  const card = [...$instances.get().values()].find(
+    (instance) => instance.label === "Email & SMS updates"
+  );
+  expect(card).toBeDefined();
+  expect(await setFormSteps(card?.id as string, 2)).toBe(true);
   // and Animate Children, as the Motion tab wraps a section in one:
   // the first block, wrapped with a preset
   const [first] = $instances.get().get(bodyId)?.children ?? [];
@@ -264,7 +272,8 @@ describe("every OrganizeOS block, as insertOrganizeosBlock inserts it", () => {
     const components = new Set(
       [...$instances.get().values()].map((instance) => instance.component)
     );
-    // The RSVP Form and the Signup Form with all their parts
+    // The RSVP Form and the Signup Form with all their parts, a two-step
+    // form's Form Steps included
     for (const name of Object.keys(organizeosMetas)) {
       expect(components).toContain(`${organizeosNamespace}:${name}`);
     }
