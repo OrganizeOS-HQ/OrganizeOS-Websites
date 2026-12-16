@@ -4,6 +4,7 @@ import {
   prepareSnapshot,
   readSnapshotAgentIds,
   readSnapshotContent,
+  readSnapshotDetachBasis,
   readSnapshotKeys,
   settleSnapshot,
   type AgentSnapshotClient,
@@ -278,5 +279,67 @@ describe("errors", () => {
       { data: { ...contentRow, props: null }, error: null },
     ]);
     await expect(readSnapshotContent(client, "p")).rejects.toThrow();
+  });
+});
+
+describe("the detach basis (token reuse plan, D1)", () => {
+  const detachRow = {
+    buildId: "b",
+    agentVersion: 8,
+    agentTransactionId: "organizeos-agent:x",
+    instances: JSON.stringify([
+      {
+        type: "instance",
+        id: "a",
+        component: "ws:element",
+        tag: "div",
+        children: [],
+      },
+    ]),
+    styleSourceSelections: JSON.stringify([{ instanceId: "a", values: ["t"] }]),
+  };
+
+  test("one select of the five columns by project, parsed as the restore parses them", async () => {
+    const { client, queries } = makeClient([{ data: detachRow, error: null }]);
+    const basis = await readSnapshotDetachBasis(client, "p");
+    expect(queries).toEqual([
+      {
+        table: "OrganizeosAgentSnapshot",
+        calls: [
+          {
+            method: "select",
+            args: [
+              "buildId, agentVersion, agentTransactionId, instances, styleSourceSelections",
+            ],
+          },
+          { method: "eq", args: ["projectId", "p"] },
+          { method: "maybeSingle", args: [] },
+        ],
+      },
+    ]);
+    expect(basis?.buildId).toBe("b");
+    expect(basis?.agentVersion).toBe(8);
+    expect([...basis!.instances.keys()]).toEqual(["a"]);
+    expect(basis!.styleSourceSelections.get("a")?.values).toEqual(["t"]);
+  });
+
+  test("no row, or a column that does not parse, is undefined: nothing qualifies", async () => {
+    for (const data of [
+      null,
+      { ...detachRow, instances: "not json" },
+      { ...detachRow, styleSourceSelections: "{" },
+      { ...detachRow, instances: 7 },
+      { ...detachRow, agentVersion: "8" },
+    ]) {
+      const { client } = makeClient([{ data, error: null }]);
+      expect(await readSnapshotDetachBasis(client, "p")).toBeUndefined();
+    }
+  });
+
+  test("a store error throws", async () => {
+    const { client } = makeClient([{ data: null, error: { code: "08006" } }]);
+    await expect(readSnapshotDetachBasis(client, "p")).rejects.toMatchObject({
+      code: "08006",
+    });
   });
 });

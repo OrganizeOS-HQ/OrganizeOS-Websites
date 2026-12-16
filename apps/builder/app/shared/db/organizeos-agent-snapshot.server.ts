@@ -9,6 +9,11 @@
 // only the agent pair and the pending ids. A store error throws; an answer of
 // the wrong shape throws.
 import type { AppContext } from "@webstudio-is/trpc-interface/index.server";
+import {
+  parseInstanceData,
+  parseStyleSourceSelections,
+} from "@webstudio-is/project-build/persistence";
+import type { Instances, StyleSourceSelections } from "@webstudio-is/sdk";
 import type { AgentSnapshotContent } from "./organizeos-agent-payload.server";
 
 type Answer = PromiseLike<{ data: unknown; error: unknown }>;
@@ -42,6 +47,8 @@ export const SNAPSHOT_KEY_COLUMNS =
   "buildId, baseVersion, agentVersion, agentTransactionId, createdAt";
 export const SNAPSHOT_AGENT_ID_COLUMNS =
   "buildId, agentTransactionId, pendingTransactionIds";
+export const SNAPSHOT_DETACH_COLUMNS =
+  "buildId, agentVersion, agentTransactionId, instances, styleSourceSelections";
 export const SNAPSHOT_CONTENT_COLUMNS = `${SNAPSHOT_KEY_COLUMNS}, pages, instances, props, styles, styleSources, styleSourceSelections`;
 
 export type AgentSnapshotKeys = {
@@ -247,5 +254,54 @@ export const markSnapshotSpent = async (
     .eq("agentTransactionId", args.agentTransactionId);
   if (answer.error) {
     throw answer.error;
+  }
+};
+
+/**
+ * What a detach is judged against (token reuse plan, "Detach, narrowed" and
+ * its review D1): the agent pair and the instances and selections the draft
+ * had when a person last changed it.
+ */
+export type AgentSnapshotDetachBasis = {
+  buildId: string;
+  agentVersion: number | null;
+  agentTransactionId: string | null;
+  instances: Instances;
+  styleSourceSelections: StyleSourceSelections;
+};
+
+/**
+ * One select of the row for a detach. Undefined when there is no row, or
+ * when a column does not parse with the parsers the restore uses: then no
+ * element qualifies. A store error throws, as every read here.
+ */
+export const readSnapshotDetachBasis = async (
+  client: AgentSnapshotClient,
+  projectId: string
+): Promise<AgentSnapshotDetachBasis | undefined> => {
+  const row = await selectRow(client, projectId, SNAPSHOT_DETACH_COLUMNS);
+  if (
+    row === undefined ||
+    typeof row.buildId !== "string" ||
+    (row.agentVersion !== null && isInteger(row.agentVersion) === false) ||
+    (row.agentTransactionId !== null &&
+      typeof row.agentTransactionId !== "string") ||
+    typeof row.instances !== "string" ||
+    typeof row.styleSourceSelections !== "string"
+  ) {
+    return;
+  }
+  try {
+    return {
+      buildId: row.buildId,
+      agentVersion: row.agentVersion as number | null,
+      agentTransactionId: row.agentTransactionId as string | null,
+      instances: parseInstanceData(row.instances),
+      styleSourceSelections: parseStyleSourceSelections(
+        row.styleSourceSelections
+      ),
+    };
+  } catch {
+    return;
   }
 };
