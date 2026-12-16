@@ -47,7 +47,11 @@ test("content models keep each part inside its own root", () => {
   expect(metas.SignupForm.contentModel).toEqual({
     category: "instance",
     children: ["instance"],
-    descendants: [namespaced("Field"), namespaced("SubmitButton")],
+    descendants: [
+      namespaced("Field"),
+      namespaced("SubmitButton"),
+      namespaced("FormStep"),
+    ],
   });
   expect(metas.Field.contentModel).toEqual({
     category: "none",
@@ -182,6 +186,7 @@ test("states and prop controls", () => {
   // draws no row for any of them, and none is an initial prop
   expect(controls(metas.SignupForm)).toEqual({
     record: "text",
+    step: "number",
     data: "json",
     state: "select",
     action: "radio",
@@ -195,12 +200,14 @@ test("states and prop controls", () => {
     required: "boolean",
   });
   expect(metas.Field.initialProps).toEqual(["id", "class", "field"]);
-  // the builder's rows read Form, State, Fields (the data prop's row) and
-  // After submit, with the Page row drawn by After submit
+  // the builder's rows read Form, Steps (the step prop's row, which draws
+  // Show too), State, Fields (the data prop's row) and After submit, with
+  // the Page row drawn by After submit
   expect(metas.SignupForm.initialProps).toEqual([
     "id",
     "class",
     "record",
+    "step",
     "state",
     "data",
     "action",
@@ -270,6 +277,7 @@ test("the Join Form, its Password Field and its Terms line", () => {
       namespaced("PasswordField"),
       namespaced("TermsLine"),
       namespaced("SubmitButton"),
+      namespaced("FormStep"),
     ],
   });
   expect(metas.JoinForm.presetStyle).toEqual(metas.SignupForm.presetStyle);
@@ -307,6 +315,7 @@ test("the Join Form, its Password Field and its Terms line", () => {
     )
   ).toEqual({
     record: "text",
+    step: "number",
     data: "json",
     state: "select",
     action: "radio",
@@ -718,5 +727,32 @@ test("the Product Grid and Product Card roots: hidden divs that take any childre
     for (const [name, prop] of Object.entries(meta.props ?? {})) {
       expect(prop.description, name).toBeUndefined();
     }
+  }
+});
+
+test("the Form Step: a step of a two-step site form, laid out as if absent", () => {
+  expect(metas.FormStep.label).toBe("Form Step");
+  expect(metas.FormStep.contentModel).toEqual({
+    category: "none",
+    children: ["instance"],
+  });
+  expect(metas.FormStep.presetStyle).toEqual({
+    div: [
+      { property: "display", value: { type: "keyword", value: "contents" } },
+    ],
+  });
+  expect(metas.FormStep.initialProps).toEqual(["id", "class"]);
+  expect(metas.FormStep.props?.step).toMatchObject({
+    type: "number",
+    required: false,
+  });
+  // both roots take it, and their step prop reads "Shown on the canvas"
+  for (const root of [metas.SignupForm, metas.JoinForm]) {
+    expect(root.contentModel?.descendants).toContain(namespaced("FormStep"));
+    expect(root.props?.step).toMatchObject({
+      type: "number",
+      required: false,
+      description: "Shown on the canvas",
+    });
   }
 });

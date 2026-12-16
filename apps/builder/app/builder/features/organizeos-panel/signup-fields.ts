@@ -72,7 +72,9 @@ export type FormField = NonNullable<SignupFormResolution["fields"]>[number];
 export const signupFormComponent = `${organizeosNamespace}:SignupForm`;
 export const joinFormComponent = `${organizeosNamespace}:JoinForm`;
 export const fieldComponent = `${organizeosNamespace}:Field`;
-const submitButtonComponent = `${organizeosNamespace}:SubmitButton`;
+export const submitButtonComponent = `${organizeosNamespace}:SubmitButton`;
+/** A two-step site form's step (two-step forms plan, Fork 1). */
+export const formStepComponent = `${organizeosNamespace}:FormStep`;
 export const passwordFieldComponent = `${organizeosNamespace}:PasswordField`;
 export const termsLineComponent = `${organizeosNamespace}:TermsLine`;
 
@@ -162,13 +164,17 @@ export const isNestedInForm = (
   instanceTags: ReadonlyMap<Instance["id"], string>
 ) => rootSelector.slice(1).some((id) => instanceTags.get(id) === "form");
 
-type Placed = { id: Instance["id"]; parentId: Instance["id"]; index: number };
+export type Placed = {
+  id: Instance["id"];
+  parentId: Instance["id"];
+  index: number;
+};
 
 /**
  * The descendants of a root in document order, each with its parent and its
  * place there, not below another form root.
  */
-const walkRoot = (rootId: Instance["id"], instances: Instances) => {
+export const walkRoot = (rootId: Instance["id"], instances: Instances) => {
   const contexts = formContextComponents();
   const placed: Placed[] = [];
   const visit = (parentId: Instance["id"]) => {
@@ -190,9 +196,67 @@ const walkRoot = (rootId: Instance["id"], instances: Instances) => {
   return placed;
 };
 
+/** A Form Step's number: its `step` prop the number 2 is step 2, else 1. */
+export const formStepNumber = (stepId: Instance["id"], props: Props): 1 | 2 => {
+  for (const prop of props.values()) {
+    if (prop.instanceId === stepId && prop.name === "step") {
+      return prop.type === "number" && prop.value === 2 ? 2 : 1;
+    }
+  }
+  return 1;
+};
+
+/**
+ * A root's Form Steps (two-step forms, Fork 1): each descendant's nearest
+ * Form Step (undefined outside any), and each Form Step's number, in tree
+ * order. The publish step reads steps the same way.
+ */
+export const stepTreeOf = (
+  rootId: Instance["id"],
+  instances: Instances,
+  props: Props
+) => {
+  const placed = walkRoot(rootId, instances);
+  const nearest = new Map<Instance["id"], Instance["id"] | undefined>();
+  const formSteps: Array<{
+    id: Instance["id"];
+    step: 1 | 2;
+    /** It sits inside another Form Step. */
+    nested: boolean;
+  }> = [];
+  for (const { id, parentId } of placed) {
+    const above = parentId === rootId ? undefined : nearest.get(parentId);
+    if (instances.get(id)?.component === formStepComponent) {
+      formSteps.push({
+        id,
+        step: formStepNumber(id, props),
+        nested: above !== undefined,
+      });
+      nearest.set(id, id);
+    } else {
+      nearest.set(id, above);
+    }
+  }
+  const numberOf = new Map(formSteps.map(({ id, step }) => [id, step]));
+  /** The step an instance is on: its nearest Form Step's, undefined outside. */
+  const stepOf = (id: Instance["id"]) => {
+    const stepId = nearest.get(id);
+    return stepId === undefined ? undefined : numberOf.get(stepId);
+  };
+  return {
+    placed,
+    formSteps,
+    /** The nearest Form Step of an instance, its own id for a Form Step. */
+    nearestStepOf: (id: Instance["id"]) => nearest.get(id),
+    stepOf,
+    twoStep: formSteps.some(({ step }) => step === 2),
+  };
+};
+
 /**
  * Every descendant Field of the root, by its trimmed `field` prop, in
- * document order. A bound `field` counts by its computed value when
+ * document order. The step facts are always given; they are optional in the
+ * type, where a list without them is one step. A bound `field` counts by its computed value when
  * `computedName` gives one, and is listed in `bound` otherwise, so it is never
  * reported "Not in form".
  */
@@ -210,6 +274,23 @@ export const listRootFields = (
   hasPassword: boolean;
   /** A Join Form's Terms line is under the root. */
   hasTerms: boolean;
+  /** The root holds a step-2 Form Step: it is two-step. */
+  twoStep?: boolean;
+  /** The root's Form Steps, in tree order. */
+  formSteps?: ReturnType<typeof stepTreeOf>["formSteps"];
+  /**
+   * Each key's step: 1 when any of its Fields is on step 1 or outside the
+   * steps, else 2 (the publish step's rule).
+   */
+  keySteps?: Map<string, 1 | 2>;
+  /** The steps that hold a Submit Button. */
+  buttonSteps?: Set<1 | 2>;
+  /** The steps the Terms lines are on, undefined outside the steps. */
+  termsSteps?: Array<1 | 2 | undefined>;
+  /** The steps the Password Fields are on, undefined outside the steps. */
+  passwordSteps?: Array<1 | 2 | undefined>;
+  /** Some keyed Field sits outside every Form Step. */
+  fieldOutsideSteps?: boolean;
 } => {
   const fieldProps = new Map<Instance["id"], Prop>();
   for (const prop of props.values()) {
@@ -223,16 +304,28 @@ export const listRootFields = (
   let hasSubmit = false;
   let hasPassword = false;
   let hasTerms = false;
-  for (const { id } of walkRoot(rootId, instances)) {
+  const tree = stepTreeOf(rootId, instances, props);
+  const keySteps = new Map<string, 1 | 2>();
+  const buttonSteps = new Set<1 | 2>();
+  const termsSteps: Array<1 | 2 | undefined> = [];
+  const passwordSteps: Array<1 | 2 | undefined> = [];
+  let fieldOutsideSteps = false;
+  for (const { id } of tree.placed) {
     const component = instances.get(id)?.component;
+    const step = tree.stepOf(id);
     if (component === submitButtonComponent) {
       hasSubmit = true;
+      if (step !== undefined) {
+        buttonSteps.add(step);
+      }
     }
     if (component === passwordFieldComponent) {
       hasPassword = true;
+      passwordSteps.push(step);
     }
     if (component === termsLineComponent) {
       hasTerms = true;
+      termsSteps.push(step);
     }
     if (component !== fieldComponent) {
       continue;
@@ -258,8 +351,28 @@ export const listRootFields = (
     } else {
       ids.push(id);
     }
+    if (name !== "") {
+      if (step === undefined) {
+        fieldOutsideSteps = true;
+      }
+      keySteps.set(name, keySteps.get(name) === 1 || step !== 2 ? 1 : 2);
+    }
   }
-  return { byName, order, bound, hasSubmit, hasPassword, hasTerms };
+  return {
+    byName,
+    order,
+    bound,
+    hasSubmit,
+    hasPassword,
+    hasTerms,
+    twoStep: tree.twoStep,
+    formSteps: tree.formSteps,
+    keySteps,
+    buttonSteps,
+    termsSteps,
+    passwordSteps,
+    fieldOutsideSteps,
+  };
 };
 
 export type FieldRow = {
@@ -299,15 +412,65 @@ export const getFieldRows = (
   });
 
 /**
+ * Where a new Field goes in a two-step root's step: after the step's last
+ * Field; with none, before its Submit Button; with neither, last in the Form
+ * Step. Undefined when the root has no Form Step of that number.
+ */
+export const findStepInsertTarget = (
+  rootId: Instance["id"],
+  instances: Instances,
+  props: Props,
+  step: 1 | 2,
+  { exclude }: { exclude?: Instance["id"] } = {}
+): undefined | { parentInstanceId: Instance["id"]; insertIndex: number } => {
+  const tree = stepTreeOf(rootId, instances, props);
+  const stepId = tree.formSteps.find((item) => item.step === step)?.id;
+  if (stepId === undefined) {
+    return;
+  }
+  const inStep = tree.placed.filter(
+    ({ id }) =>
+      id !== stepId && id !== exclude && tree.nearestStepOf(id) === stepId
+  );
+  const lastField = inStep.findLast(
+    ({ id }) => instances.get(id)?.component === fieldComponent
+  );
+  if (lastField !== undefined) {
+    return {
+      parentInstanceId: lastField.parentId,
+      insertIndex: lastField.index + 1,
+    };
+  }
+  const submit = inStep.find(
+    ({ id }) => instances.get(id)?.component === submitButtonComponent
+  );
+  if (submit !== undefined) {
+    return { parentInstanceId: submit.parentId, insertIndex: submit.index };
+  }
+  return {
+    parentInstanceId: stepId,
+    insertIndex: instances.get(stepId)?.children.length ?? 0,
+  };
+};
+
+/**
  * Where a new Field goes: after the last Field; with none, before the first
  * Submit Button; with neither, last in the root's child labelled "Form
  * Content", else in the root's first child instance; never the root itself.
+ * With `step`, on a two-step root, in that step (findStepInsertTarget).
  */
 export const findFieldInsertTarget = (
   rootId: Instance["id"],
   instances: Instances,
-  _props?: Props
+  props?: Props,
+  step?: 1 | 2
 ): undefined | { parentInstanceId: Instance["id"]; insertIndex: number } => {
+  if (step !== undefined && props !== undefined) {
+    const inStep = findStepInsertTarget(rootId, instances, props, step);
+    if (inStep !== undefined) {
+      return inStep;
+    }
+  }
   const placed = walkRoot(rootId, instances);
   const lastField = placed.findLast(
     ({ id }) => instances.get(id)?.component === fieldComponent
@@ -366,6 +529,8 @@ export const isSignupDataBound = (
   return false;
 };
 
+type WarningRootFields = ReturnType<typeof listRootFields>;
+
 /**
  * The one warning line, in the order the spec gives (fork PR 3, P8), or
  * undefined. While bound `data` loads, nothing. With `data` unbound, its own
@@ -385,6 +550,7 @@ export const getSignupWarning = ({
   lockedFields = [],
   notSaved = false,
   differsElsewhere = false,
+  stepsAllowed = false,
 }: {
   nested: boolean;
   /** Whether the root's `data` is bound (isSignupDataBound). */
@@ -392,7 +558,7 @@ export const getSignupWarning = ({
   /** The root's computed `data`. */
   data: unknown;
   resolution: SignupFormResolution | FormRootResolution;
-  rootFields: ReturnType<typeof listRootFields>;
+  rootFields: WarningRootFields;
   /** A load the root's `data` reads failed: the record picker says so. */
   failedLoads: boolean;
   /**
@@ -412,6 +578,11 @@ export const getSignupWarning = ({
   notSaved?: boolean;
   /** Another site-form root on the same form sends another list. */
   differsElsewhere?: boolean;
+  /**
+   * Whether the root may be two-step: a marked site form of the
+   * contact-signup or membership kind with a form (two-step forms, Fork 1).
+   */
+  stepsAllowed?: boolean;
 }): undefined | string => {
   // nothing while the forms load
   if (dataBound && data === undefined) {
@@ -468,6 +639,15 @@ export const getSignupWarning = ({
   if (hasSubmit === false) {
     return "No Submit Button";
   }
+  const stepWarning = getStepWarning({
+    rootFields,
+    fields,
+    join,
+    stepsAllowed,
+  });
+  if (stepWarning !== undefined) {
+    return stepWarning;
+  }
   const known = new Set(fields.map((field) => field.name));
   const unknown = order.find((name) =>
     siteForm
@@ -482,6 +662,65 @@ export const getSignupWarning = ({
   }
 };
 
+/**
+ * A two-step root's warning line, first applicable (two-step forms plan P18,
+ * F6): steps on a form that cannot take them, then where Email, Terms and
+ * Password sit, a step without a button, the SMS opt-in before Phone, and an
+ * empty step 2.
+ */
+const getStepWarning = ({
+  rootFields,
+  fields,
+  join,
+  stepsAllowed,
+}: {
+  rootFields: WarningRootFields;
+  fields: readonly FormField[];
+  join: boolean;
+  stepsAllowed: boolean;
+}): undefined | string => {
+  const {
+    twoStep,
+    formSteps = [],
+    keySteps = new Map(),
+    buttonSteps = new Set(),
+    termsSteps = [],
+    passwordSteps = [],
+  } = rootFields;
+  if (twoStep !== true) {
+    return;
+  }
+  if (stepsAllowed === false) {
+    return "Steps need a site form";
+  }
+  if (keySteps.get("email") === 2) {
+    return "Email on step 2";
+  }
+  if (join && termsSteps.includes(2)) {
+    return "Terms on step 2";
+  }
+  if (join && passwordSteps.some((step) => step !== 2)) {
+    return "Password on step 1";
+  }
+  if (formSteps.some(({ step }) => buttonSteps.has(step) === false)) {
+    return "Step without a button";
+  }
+  const smsBeforePhone = fields.some(
+    (field) =>
+      field.consent === "sms" &&
+      keySteps.get(field.name) === 1 &&
+      keySteps.get("phone") === 2
+  );
+  if (smsBeforePhone) {
+    return "SMS opt-in before Phone";
+  }
+  const stepTwoHolds =
+    [...keySteps.values()].includes(2) || (join && passwordSteps.includes(2));
+  if (stepTwoHolds === false) {
+    return "Step 2 is empty";
+  }
+};
+
 const toTemplateField = (field: FormField): FieldTemplateField => ({
   name: field.name,
   label: field.label,
@@ -493,7 +732,9 @@ const toTemplateField = (field: FormField): FieldTemplateField => ({
 export type ComputedFieldName = (fieldId: Instance["id"]) => string | undefined;
 
 // exported for the site forms' writes (site-forms.ts)
-export const getState = (accumulator: RuntimeMutationAccumulator) => ({
+export const getState = (
+  accumulator: RuntimeMutationAccumulator
+): { instances: Instances; props: Props } => ({
   instances: accumulator.state.instances ?? new Map(),
   props: accumulator.state.props ?? new Map(),
 });
@@ -525,7 +766,15 @@ export const insertFieldsMutable = (
         `Cannot add ${field.label}: ${platformName} blocks are not available for this site yet.`
       );
     }
-    const target = findFieldInsertTarget(rootId, instances, props);
+    // a two-step root: Email on step 1, every other field at the end of
+    // step 2
+    const twoStep = stepTreeOf(rootId, instances, props).twoStep;
+    const target = findFieldInsertTarget(
+      rootId,
+      instances,
+      props,
+      twoStep ? (field.name === "email" ? 1 : 2) : undefined
+    );
     if (target === undefined) {
       throw Error(`Cannot add ${field.label}.`);
     }
@@ -756,6 +1005,9 @@ export const changeSignupForm = (
         input: { deletions: [{ instanceId: rootId, name: "siteForm" }] },
       });
     }
+    // a CRM form or the org defaults take one step: a two-step root is
+    // unwrapped in the same write (two-step forms plan P17)
+    unwrapFormStepsMutable(accumulator, rootId);
     // a Join Form's Email, Password and Terms are never added or removed
     // here (11-06 T8), nor a Field keyed with a reserved name (P8)
     const join =
@@ -916,6 +1168,134 @@ const findJoinPartTarget = (
   };
 };
 
+/** Where a Join Form's missing part goes back on a two-step root. */
+const findStepPartTarget = (
+  rootId: Instance["id"],
+  part: "password" | "terms",
+  instances: Instances,
+  props: Props
+): undefined | { parentInstanceId: Instance["id"]; insertIndex: number } => {
+  if (part === "password") {
+    return findStepInsertTarget(rootId, instances, props, 2);
+  }
+  const tree = stepTreeOf(rootId, instances, props);
+  const stepId = tree.formSteps.find((item) => item.step === 1)?.id;
+  if (stepId === undefined) {
+    return;
+  }
+  const submit = tree.placed.find(
+    ({ id }) =>
+      tree.nearestStepOf(id) === stepId &&
+      instances.get(id)?.component === submitButtonComponent
+  );
+  if (submit !== undefined) {
+    return { parentInstanceId: submit.parentId, insertIndex: submit.index + 1 };
+  }
+  return {
+    parentInstanceId: stepId,
+    insertIndex: instances.get(stepId)?.children.length ?? 0,
+  };
+};
+
+/**
+ * One (two-step forms plan P14, F1): a root's Form Steps unwrapped in tree
+ * order, each one's children put where it was, so step 1's come before step
+ * 2's. Step 1's Submit Button is deleted when step 2 has one (it keeps the
+ * form's own text); otherwise both steps' buttons stay. The root's `step`
+ * prop and the variable it reads, `formStep`, are deleted. Nothing when the
+ * root has no Form Step and no `step` prop. On the accumulator's state.
+ */
+export const unwrapFormStepsMutable = (
+  accumulator: RuntimeMutationAccumulator,
+  rootId: Instance["id"]
+) => {
+  const first = getState(accumulator);
+  const tree = stepTreeOf(rootId, first.instances, first.props);
+  const stepOne = tree.formSteps.find(({ step }) => step === 1);
+  const stepTwo = tree.formSteps.find(({ step }) => step === 2);
+  const buttonsOf = (stepId: Instance["id"]) =>
+    tree.placed.flatMap(({ id }) =>
+      tree.nearestStepOf(id) === stepId &&
+      first.instances.get(id)?.component === submitButtonComponent
+        ? [id]
+        : []
+    );
+  if (
+    stepOne !== undefined &&
+    stepTwo !== undefined &&
+    buttonsOf(stepTwo.id).length > 0
+  ) {
+    const buttons = buttonsOf(stepOne.id);
+    if (buttons.length > 0) {
+      accumulator.execute({
+        id: "instances.delete",
+        input: { instanceIds: buttons },
+      });
+    }
+  }
+  // outermost first, in tree order: a nested step comes up with its parent's
+  // children and is unwrapped in turn
+  for (const { id: stepId } of tree.formSteps) {
+    const { instances } = getState(accumulator);
+    const step = instances.get(stepId);
+    const parent = [...instances.values()].find((instance) =>
+      instance.children.some(
+        (child) => child.type === "id" && child.value === stepId
+      )
+    );
+    if (step === undefined || parent === undefined) {
+      continue;
+    }
+    const at = parent.children.findIndex(
+      (child) => child.type === "id" && child.value === stepId
+    );
+    const moves = step.children.flatMap((child, index) =>
+      child.type === "id"
+        ? [
+            {
+              instanceId: child.value,
+              parentInstanceId: parent.id,
+              insertIndex: at + index,
+            },
+          ]
+        : []
+    );
+    if (moves.length > 0) {
+      accumulator.execute({ id: "instances.move", input: { moves } });
+    }
+    accumulator.execute({
+      id: "instances.delete",
+      input: { instanceIds: [stepId] },
+    });
+  }
+  const { props } = getState(accumulator);
+  const stepProp = [...props.values()].find(
+    (prop) => prop.instanceId === rootId && prop.name === "step"
+  );
+  if (stepProp !== undefined) {
+    accumulator.execute({
+      id: "instances.deleteProps",
+      input: { deletions: [{ instanceId: rootId, name: "step" }] },
+    });
+  }
+  const dataSources: DataSources = accumulator.state.dataSources ?? new Map();
+  const variable = [...dataSources.values()].find(
+    (dataSource) =>
+      dataSource.type === "variable" &&
+      dataSource.scopeInstanceId === rootId &&
+      dataSource.name === formStepVariableName
+  );
+  if (variable !== undefined) {
+    accumulator.execute({
+      id: "variables.delete",
+      input: { dataSourceId: variable.id },
+    });
+  }
+};
+
+/** The variable the root's `step` reads, as the Steps row creates it. */
+export const formStepVariableName = "formStep";
+
 /**
  * A + on a missing Password or Terms row: the part back where it goes, as
  * the card lays it out, in one transaction and one undo. Nothing when the
@@ -937,7 +1317,12 @@ export const restoreJoinPart = (
         `Cannot add ${label}: ${platformName} blocks are not available for this site yet.`
       );
     }
-    const target = findJoinPartTarget(rootId, part, instances, props);
+    // a two-step root: the Password at the end of step 2, before its
+    // button; the Terms line on step 1, after its button
+    const tree = stepTreeOf(rootId, instances, props);
+    const target = tree.twoStep
+      ? findStepPartTarget(rootId, part, instances, props)
+      : findJoinPartTarget(rootId, part, instances, props);
     if (target === undefined) {
       throw Error(`Cannot add ${label}.`);
     }

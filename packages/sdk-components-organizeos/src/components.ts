@@ -4,6 +4,7 @@
 export { SignupForm } from "./signup/signup-form";
 export { Field, FieldLabel, FieldInput, FieldMessage } from "./signup/field";
 export { SubmitButton } from "./signup/submit-button";
+export { FormStep } from "./form/form-step";
 export { JoinForm } from "./join/join-form";
 export { PasswordField } from "./join/password-field";
 export { TermsLine } from "./join/terms-line";

@@ -1,0 +1,28 @@
+{
+  "description": "F3: email on step 2 is refused, naming email (two-step forms spec 5). Paths are relative to /api/internal/websites2/forms/{organizationId}.",
+  "request": {
+    "method": "POST",
+    "path": "/forms",
+    "body": {
+      "kind": "contact-signup",
+      "title": "Home: Email updates",
+      "fields": [
+        {
+          "key": "first_name",
+          "required": false
+        },
+        {
+          "key": "email",
+          "required": true,
+          "step": 2
+        }
+      ],
+      "clientId": "0c000000-0000-4000-8000-000000000003"
+    }
+  },
+  "status": 422,
+  "answer": {
+    "error": "invalid_field",
+    "field": "email"
+  }
+}

@@ -6,6 +6,7 @@ import {
 } from "react";
 import { ReactSdkContext } from "@webstudio-is/react-sdk/runtime";
 import { FormRootContext, useRegisterPart } from "../form/context";
+import { FormStepContext } from "../form/steps";
 
 /**
  * Submit Button: submits its root. Disabled, with `data-state="submitting"`,
@@ -18,7 +19,14 @@ export const SubmitButton = forwardRef<
 >(({ children, disabled, ...props }, ref) => {
   const { renderer } = useContext(ReactSdkContext);
   const root = useContext(FormRootContext);
+  const hiddenStep = useContext(FormStepContext)?.shown === false;
   useRegisterPart({ kind: "submit" });
+  // The button of a two-step form's step that is not shown renders nothing
+  // off the canvas (it has registered, so the canvas check counts it): the
+  // form's default button, the one Enter clicks, is the shown step's.
+  if (hiddenStep && renderer !== "canvas") {
+    return null;
+  }
   const submitting = root?.state === "submitting";
   return (
     <button

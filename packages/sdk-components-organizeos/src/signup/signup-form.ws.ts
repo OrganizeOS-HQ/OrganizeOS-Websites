@@ -13,16 +13,21 @@ export const meta: WsComponentMeta = {
   contentModel: {
     category: "instance",
     children: ["instance"],
-    descendants: [organizeos.Field, organizeos.SubmitButton],
+    descendants: [
+      organizeos.Field,
+      organizeos.SubmitButton,
+      organizeos.FormStep,
+    ],
   },
   presetStyle: { form },
-  // Builder-only: the Settings rows read Form, State, Fields (the builder
+  // Builder-only: the Settings rows read Form, Steps, State, Fields (the builder
   // draws the form's fields in the data prop's row) and After submit, which
   // also draws the Page row. A published site never reads it.
   initialProps: [
     "id",
     "class",
     "record",
+    "step",
     "state",
     "data",
     "action",
@@ -40,6 +45,16 @@ export const meta: WsComponentMeta = {
       control: "json",
       required: false,
       label: "Forms data",
+    },
+    // The step a two-step form shows on the canvas (the Steps and Show rows,
+    // drawn on this row; bound to the `formStep` variable). A published page
+    // always begins on step 1.
+    step: {
+      type: "number",
+      control: "number",
+      required: false,
+      label: "Steps",
+      description: "Shown on the canvas",
     },
     state: {
       type: "string",

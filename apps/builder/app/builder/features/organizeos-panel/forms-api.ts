@@ -89,7 +89,8 @@ export type DoorForm = {
 export type CreateSiteFormBody = {
   kind: FormsKind;
   title: string;
-  fields: Array<{ key: string; required: boolean }>;
+  /** `step: 2` on a two-step form's step-2 field only. */
+  fields: Array<{ key: string; required: boolean; step?: 2 }>;
   clientId: string;
 };
 

@@ -85,6 +85,11 @@ const parseField = (value: unknown): FormFieldConfig | undefined => {
   } else if (typeof value.consent_version === "number") {
     field.consentVersion = String(value.consent_version);
   }
+  // A two-step site form's step-2 field. Read and never used to lay out: a
+  // published page takes its steps from its own tree.
+  if (value.step === 2) {
+    field.step = 2;
+  }
   return field;
 };
 

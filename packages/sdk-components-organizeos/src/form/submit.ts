@@ -22,8 +22,14 @@ export type OpenRole = { id: string; name: string };
  * role has room: the two are not the same.
  */
 export type PlatformAnswer =
-  | { outcome: string }
+  | { outcome: string; continuation?: string }
   | { error: string; field?: string; openRoles?: OpenRole[] };
+
+/**
+ * A two-step site form's continuation, as a start's `continue` answer carries
+ * it: 43 base64url characters. Any other value is not read.
+ */
+const continuationPattern = /^[A-Za-z0-9_-]{43}$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && Array.isArray(value) === false;
@@ -67,6 +73,17 @@ const readAnswer = async (response: Response): Promise<PlatformAnswer> => {
   }
   if (isRecord(payload)) {
     if (response.ok && typeof payload.outcome === "string") {
+      // A start's `continue` answer carries the continuation its finish sends
+      // back. It is returned to the caller, which holds it in memory only.
+      if (
+        typeof payload.continuation === "string" &&
+        continuationPattern.test(payload.continuation)
+      ) {
+        return {
+          outcome: payload.outcome,
+          continuation: payload.continuation,
+        };
+      }
       return { outcome: payload.outcome };
     }
     if (typeof payload.error === "string") {
@@ -133,9 +150,9 @@ export const postToPlatform = async ({
  * the key removed and returns that answer; any other answer, and the answer to
  * a body without the key, is returned as it came.
  *
- * Both endpoints answer `invalid_request` before any rate limit, form or event
- * read, or write, so the first request wrote nothing: a platform that does not
- * take the code costs the credit, never the submission.
+ * An `invalid_request` writes nothing, so asking again is safe: a platform
+ * that does not take the code costs the credit, never the submission. The
+ * same holds for a two-step form's start and finish.
  */
 export const postWithShareCode = async ({
   renderer,
