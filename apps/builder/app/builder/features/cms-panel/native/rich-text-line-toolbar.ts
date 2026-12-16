@@ -1,7 +1,8 @@
 // The Divider handler, Block type's line rules and list off's unwrap.
+import { $isCodeNode } from "@lexical/code";
 import { $isListItemNode, $isListNode } from "@lexical/list";
 import { $createHorizontalRuleNode } from "@lexical/react/LexicalHorizontalRuleNode";
-import { $isQuoteNode } from "@lexical/rich-text";
+import { $isHeadingNode, $isQuoteNode } from "@lexical/rich-text";
 import { $dfs, $findMatchingParent } from "@lexical/utils";
 import {
   $createParagraphNode,
@@ -24,7 +25,11 @@ import {
   isLinedContainer,
 } from "./rich-text-line-node";
 import { $unwrapLines } from "./rich-text-line-normalise";
-import { $inlineEdgeOf } from "./rich-text-line-points";
+import {
+  $paragraphAtCaretWithNoTextPlace,
+  $resolveLinedPoints,
+} from "./rich-text-line-points";
+import { $endsInOrder } from "./rich-text-line-removal";
 import { RICH_TEXT_MAX_DEPTH } from "./rich-text-nodes";
 
 export type BlockType = "paragraph" | "h2" | "h3" | "h4" | "quote" | "code";
@@ -122,6 +127,55 @@ export const $refuseParagraphInQuote = (): boolean => {
         ? $isQuoteNode(node.getParent())
         : $holdsInlineFirst(node) === false
     );
+};
+
+/**
+ * A block Block type replaces (Lexical's `$setBlocksType`, its
+ * `INTERNAL_$isBlock`): a block element whose first child is inline
+ * content or nothing. A decorator (a rule, a figure) is not one: the
+ * command leaves it as it is.
+ */
+export const $isReplacedBlock = (node: LexicalNode) => {
+  if ($isElementNode(node) === false || $isRootOrShadowRoot(node)) {
+    return false;
+  }
+  const first = node.getFirstChild();
+  return (
+    node.isInline() === false &&
+    node.canBeEmpty() !== false &&
+    (first === null ||
+      $isTextNode(first) ||
+      ($isElementNode(first) || $isDecoratorNode(first)
+        ? first.isInline()
+        : true))
+  );
+};
+
+/**
+ * D19: Paragraph changes nothing where every block it would replace (the
+ * blocks the selection holds and the anchor's own block) already is a
+ * paragraph and neither end stands in a line (a quote's lines give way
+ * first): it writes nothing, decided before any node is touched. True when
+ * it changes nothing.
+ */
+export const $paragraphChangesNothing = (
+  selection: RangeSelection
+): boolean => {
+  if (lineOf(selection.anchor) !== null || lineOf(selection.focus) !== null) {
+    return false;
+  }
+  const blocks = selection.getNodes().filter($isReplacedBlock);
+  const anchorBlock = $findMatchingParent(
+    selection.anchor.getNode(),
+    $isReplacedBlock
+  );
+  if (anchorBlock !== null) {
+    blocks.push(anchorBlock);
+  }
+  return (
+    blocks.length > 0 &&
+    blocks.every((block) => block.getType() === "paragraph")
+  );
 };
 
 /**
@@ -274,131 +328,241 @@ export const $unwrapListLinesAtCaret = (): void => {
   }
 };
 
+/** An empty block: a paragraph, heading or code block with nothing in it. */
+const $isEmptyBlock = (node: LexicalNode) =>
+  ($isParagraphNode(node) || $isHeadingNode(node) || $isCodeNode(node)) &&
+  node.getChildrenSize() === 0;
+
+/** A quote that holds only empty blocks. */
+const $isQuoteOfEmptyBlocks = (node: LexicalNode) =>
+  $isQuoteNode(node) && node.getChildren().every($isEmptyBlock);
+
 /**
- * Divider (15.8): the unwrap, round 9's move from a
- * link's end, and the rule's place at the caret. The removal mark runs
- * before it on the same command.
+ * A new rule directly before `node`, at the root: every ancestor that
+ * `node` starts is passed, and the first one it does not start is split
+ * before it, so no empty copy is made on either side (T2).
+ */
+const $ruleBefore = (node: LexicalNode) => {
+  let parent: ElementNode = node.getParentOrThrow();
+  let offset = node.getIndexWithinParent();
+  while ($isRootOrShadowRoot(parent) === false && offset === 0) {
+    offset = parent.getIndexWithinParent();
+    parent = parent.getParentOrThrow();
+  }
+  const rule = $createHorizontalRuleNode();
+  if ($isRootOrShadowRoot(parent)) {
+    parent.getChildAtIndex(offset)?.insertBefore(rule);
+  } else {
+    const [, right] = $splitNode(parent, offset);
+    right.insertBefore(rule);
+  }
+};
+
+/**
+ * Divider (T2, F6; 15.8, U4, U5, U6): the rule's place at a collapsed caret.
+ * The split goes up to the root at the caret and the rule stands at the
+ * root between the halves; a half that would hold nothing is not made, so
+ * no empty list, item, quote, heading or paragraph copy is left. The edge
+ * of a block is its content's edge at any inline depth (a link's end is
+ * its block's end).
+ *
+ * - A root paragraph's end keeps the head's write: the rule, then an empty
+ *   paragraph with the caret in it.
+ * - An empty block (a paragraph, item, heading, a quote's paragraph, a
+ *   caret line) stays where it is and the rule goes directly after it
+ *   (U5).
+ * - Where nothing follows the rule, an empty paragraph follows it with the
+ *   caret in it (U4); otherwise the caret is at the start of what follows.
+ * - An ordered list split by the rule counts from 1 again: no start value
+ *   is stored (U6).
+ * - In a quote, a half that would hold only empty blocks (paragraphs,
+ *   headings, code blocks) is not split off: they stay in the quote and the
+ *   rule goes before the quote where only empty blocks precede the caret's
+ *   place, after it where only empty blocks follow (U14, U16). A quote that
+ *   holds only empty blocks gets the rule after it from its last block
+ *   (U5).
+ * - In a list item, a half that would hold nothing but a quote of only
+ *   empty blocks is not split off: the quote stays with the item's text and
+ *   the rule goes at the item's boundary on that side, before the item when
+ *   that half would be the first, after it when it would be the last
+ *   (U17). A quote alone in its item keeps U5's form.
+ * - Where the rule goes before the caret's quote or item (U14, U17), the
+ *   caret stays where it was; otherwise it follows the rule as below.
+ * - At the point before a quote's leading rule, U1's paragraph is made in
+ *   the quote with the caret in it and the rule goes before the quote; at
+ *   the point after a quote's last rule, the paragraph is made there and
+ *   the rule goes after the quote (O22).
+ *
+ * Over a range (U13) it acts as at a collapsed caret at the range's start,
+ * its first point in document order whichever end is the anchor, with that
+ * caret's resolution; the range's content is kept. No removal mark runs on
+ * this command.
  */
 export const $divider = (): boolean => {
-  const selection = $getSelection();
-  // Divider in a line splits as at the head: the container's
-  // lines give way to their text for this update
-  // Divider over a range keeps the head's write: the lines of the
-  // containers its ends stand in give way for this update (A4)
-  if ($isRangeSelection(selection) && selection.isCollapsed() === false) {
-    for (const point of [selection.anchor, selection.focus]) {
-      const line = $findMatchingParent(point.getNode(), $isCmsLineNode);
-      const container = line?.getParent() ?? null;
-      if (container !== null && container.isAttached()) {
-        $unwrapLines(container.getChildren());
-      }
+  // U13: collapse to the range's start first, so no path below, and no
+  // handler after this one, acts at the range or at its focus
+  const selected = $getSelection();
+  if ($isRangeSelection(selected) && selected.isCollapsed() === false) {
+    const { start } = $endsInOrder(selected);
+    const { key, offset, type } = start;
+    selected.anchor.set(key, offset, type);
+    selected.focus.set(key, offset, type);
+    // the place a caret set at that point takes (D18 in a lined container,
+    // section 6's edge-caret row elsewhere)
+    $resolveLinedPoints(true);
+  }
+  // U1: at a caret beside a rule or figure with no text place on its side,
+  // Divider acts in a new paragraph made there, with the head's write in it
+  // (O5). Where that paragraph is the last child of a quote, Divider acts
+  // as at a caret in a quote's empty last paragraph (T2, U5): the paragraph
+  // stays where it was made and the rule goes after it, so no empty quote,
+  // item or list copy is left. Where it is the first child of a quote (the
+  // point before a quote's leading rule), the mirror: the paragraph stays
+  // in the quote with the caret in it, and the rule goes before the quote,
+  // split up to the root at that edge (T2, U13)
+  if ($paragraphAtCaretWithNoTextPlace()) {
+    const made = $getSelection();
+    const paragraph = $isRangeSelection(made) ? made.anchor.getNode() : null;
+    const quote = paragraph?.getParent() ?? null;
+    if (
+      paragraph !== null &&
+      $isQuoteNode(quote) &&
+      paragraph.getPreviousSibling() === null &&
+      paragraph.getNextSibling() !== null
+    ) {
+      $ruleBefore(quote);
+      paragraph.selectStart();
+      return true;
     }
+    if (
+      paragraph === null ||
+      paragraph.getNextSibling() !== null ||
+      $isRootOrShadowRoot(paragraph.getParent())
+    ) {
+      return false;
+    }
+  }
+  const selection = $getSelection();
+  if ($isRangeSelection(selection) === false) {
     return false;
   }
-  if ($isRangeSelection(selection)) {
-    const line = $findMatchingParent(
-      selection.anchor.getNode(),
-      $isCmsLineNode
-    );
-    const container = line?.getParent() ?? null;
-    if (line !== null && container !== null) {
-      $unwrapLines(container.getChildren());
-      // a caret at the end of a link's text stands after the link,
-      // as a text end does in V1
-      const range = $getSelection();
-      if ($isRangeSelection(range) && range.isCollapsed()) {
-        const link = $inlineEdgeOf(range.anchor, false);
-        const parent = link?.getParent() ?? null;
-        if (link !== null && parent !== null) {
-          const at = link.getIndexWithinParent() + 1;
-          range.anchor.set(parent.getKey(), at, "element");
-          range.focus.set(parent.getKey(), at, "element");
-        }
-      }
+  // a caret in a line: the container's lines give way to their text for
+  // this update, and the line rules wrap what stays mixed again
+  const line = $isCmsLineNode(selection.anchor.getNode())
+    ? selection.anchor.getNode()
+    : $findMatchingParent(selection.anchor.getNode(), $isCmsLineNode);
+  const container = line?.getParent() ?? null;
+  if (line !== null && container !== null) {
+    $unwrapLines(container.getChildren());
+  }
+  const range = $getSelection();
+  if ($isRangeSelection(range) === false || range.isCollapsed() === false) {
+    return false;
+  }
+  const point = range.anchor;
+  const at = point.getNode();
+  let node: ElementNode;
+  let offset: number;
+  if (point.type === "text") {
+    node = at.getParentOrThrow();
+    if (point.offset === 0) {
+      offset = at.getIndexWithinParent();
+    } else if (point.offset >= at.getTextContentSize()) {
+      offset = at.getIndexWithinParent() + 1;
     } else {
-      // any caret in a quote, heading or code block of a lined
-      // list item: the split goes up to the root at the caret, and
-      // nothing empty is left; at the block's edge the rule goes
-      // directly before or after it, at the item's edge before or
-      // after the item (A1, A2), and between a quote's paragraphs
-      // the quote splits there (15.8)
-      const range = $getSelection();
-      let child: LexicalNode | null =
-        $isRangeSelection(range) && range.isCollapsed()
-          ? range.anchor.getNode()
-          : null;
-      while (child !== null && isLinedContainer(child.getParent()) === false) {
-        child = child.getParent();
-      }
-      const item = child?.getParent() ?? null;
-      if (
-        $isRangeSelection(range) &&
-        child !== null &&
-        $isListItemNode(item) &&
-        ["quote", "heading", "code"].includes(child.getType())
-      ) {
-        const rule = $createHorizontalRuleNode();
-        const point = range.anchor;
-        let node: ElementNode;
-        let offset: number;
-        const at = point.getNode();
-        if (point.type === "text") {
-          const parentOfText = at.getParentOrThrow();
-          if (point.offset === 0) {
-            offset = at.getIndexWithinParent();
-          } else if (point.offset >= at.getTextContentSize()) {
-            offset = at.getIndexWithinParent() + 1;
-          } else {
-            const [left] = (
-              $isTextNode(at) ? at.splitText(point.offset) : [at]
-            ) as LexicalNode[];
-            offset = left.getIndexWithinParent() + 1;
-          }
-          node = parentOfText;
-        } else {
-          node = at as ElementNode;
-          offset = point.offset;
-        }
-        // climb while the point is at a container's edge; where it
-        // stands inside one, Lexical's split takes it up to the root
-        for (;;) {
-          const parent = node.getParent();
-          if (parent === null || $isRootOrShadowRoot(parent)) {
-            break;
-          }
-          if (offset === 0) {
-            offset = node.getIndexWithinParent();
-          } else if (offset >= node.getChildrenSize()) {
-            offset = node.getIndexWithinParent() + 1;
-          } else {
-            break;
-          }
-          node = parent;
-        }
-        const parent = node.getParent();
-        if (parent !== null && $isRootOrShadowRoot(parent) && offset === 0) {
-          node.insertBefore(rule);
-        } else if (
-          parent !== null &&
-          $isRootOrShadowRoot(parent) &&
-          offset >= node.getChildrenSize()
-        ) {
-          node.insertAfter(rule);
-        } else {
-          const [, right] = $splitNode(node, offset);
-          right.insertBefore(rule);
-        }
-        const next = rule.getNextSibling();
-        if (next !== null) {
-          next.selectStart();
-        } else {
-          const paragraph = $createParagraphNode();
-          rule.insertAfter(paragraph);
-          paragraph.select();
-        }
-        return true;
+      const [left] = (
+        $isTextNode(at) ? at.splitText(point.offset) : [at]
+      ) as LexicalNode[];
+      offset = left.getIndexWithinParent() + 1;
+    }
+  } else if ($isElementNode(at)) {
+    node = at;
+    offset = point.offset;
+  } else {
+    return false;
+  }
+  // the caret as it stands, for a rule that goes before its quote or item
+  // (U14, U17)
+  const caret = { key: point.key, offset: point.offset, type: point.type };
+  // U5: an empty block stays, the rule directly after it
+  if (node.getChildrenSize() === 0 && $isRootOrShadowRoot(node) === false) {
+    offset = node.getIndexWithinParent() + 1;
+    node = node.getParentOrThrow();
+  }
+  // climb while the caret is at a node's edge; where it stands inside
+  // one, the split takes it up to the root
+  let rootParagraphEnd = false;
+  let caretStays = false;
+  while ($isRootOrShadowRoot(node) === false) {
+    const parent: ElementNode = node.getParentOrThrow();
+    const inside = offset > 0 && offset < node.getChildrenSize();
+    // U14, U16: a quote is not split where one half would hold only empty
+    // blocks; they stay in the quote and the rule goes outside it on that
+    // side (before it where only empty blocks precede, after it where only
+    // empty blocks follow)
+    if ($isQuoteNode(node) && inside) {
+      const children = node.getChildren();
+      if (children.slice(0, offset).every($isEmptyBlock)) {
+        offset = 0;
+        caretStays = true;
+      } else if (children.slice(offset).every($isEmptyBlock)) {
+        offset = node.getChildrenSize();
       }
     }
+    // U17: a list item is not split where one half would hold nothing but
+    // a quote of only empty blocks; the rule goes at the item's boundary on
+    // that side
+    if ($isListItemNode(node) && inside) {
+      const children = node.getChildren();
+      if (children.slice(0, offset).every($isQuoteOfEmptyBlocks)) {
+        offset = 0;
+        caretStays = true;
+      } else if (children.slice(offset).every($isQuoteOfEmptyBlocks)) {
+        offset = node.getChildrenSize();
+        caretStays = false;
+      }
+    }
+    if (offset === 0) {
+      offset = node.getIndexWithinParent();
+    } else if (offset >= node.getChildrenSize()) {
+      rootParagraphEnd = $isParagraphNode(node) && $isRootOrShadowRoot(parent);
+      offset = node.getIndexWithinParent() + 1;
+    } else {
+      break;
+    }
+    node = parent;
   }
-  return false;
+  const rule = $createHorizontalRuleNode();
+  if ($isRootOrShadowRoot(node)) {
+    const before = node.getChildAtIndex(offset);
+    if (before === null) {
+      node.append(rule);
+    } else {
+      before.insertBefore(rule);
+    }
+  } else {
+    const [, right] = $splitNode(node, offset);
+    right.insertBefore(rule);
+  }
+  const next = rule.getNextSibling();
+  if (caretStays) {
+    // the caret stays where it was, in the quote or item after the new rule
+    const stays = $getSelection();
+    if ($isRangeSelection(stays)) {
+      stays.anchor.set(caret.key, caret.offset, caret.type);
+      stays.focus.set(caret.key, caret.offset, caret.type);
+    }
+  } else if (rootParagraphEnd || next === null) {
+    const paragraph = $createParagraphNode();
+    rule.insertAfter(paragraph);
+    paragraph.select();
+  } else if ($isElementNode(next)) {
+    next.selectStart();
+  } else {
+    // a rule or a figure follows: the caret stands on the root directly
+    // after the new rule, where the edge-caret rule places it
+    const index = rule.getIndexWithinParent() + 1;
+    rule.getParentOrThrow().select(index, index);
+  }
+  return true;
 };

@@ -1183,7 +1183,9 @@ const DIRECTION_STOPS: Record<string, { stops: string[]; k: string }> = {
       "node:horizontalrule",
       '"תגד"@0',
       "node:horizontalrule",
-      '"תגד"@0',
+      // K8 (R2, Task 11): ArrowRight stepped backward onto the rule from the
+      // right-to-left line's start; the same key continues that motion
+      '"Q0w"@3',
       "node:horizontalrule",
       '"תגד"@0',
     ],
@@ -1199,7 +1201,9 @@ const DIRECTION_STOPS: Record<string, { stops: string[]; k: string }> = {
       "node:horizontalrule",
       '"קבג"@0',
       "node:horizontalrule",
-      '"קבג"@0',
+      // K8 (R2, Task 11): ArrowRight stepped backward onto the rule from the
+      // right-to-left quote's start; the same key continues that motion
+      '"T0w"@3',
       "node:horizontalrule",
       '"קבג"@0',
     ],

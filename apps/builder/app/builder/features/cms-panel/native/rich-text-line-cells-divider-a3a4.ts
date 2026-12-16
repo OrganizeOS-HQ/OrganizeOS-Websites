@@ -1,8 +1,9 @@
 // The cells of `base-divider-a3a4` (Task 5 Step 6; check 2, A3 and A4):
 // Divider in a nested item of a lined item (A3: QL, HL, CL, TQL at the
 // nested text's start and end) and over a range across the whole item (A4:
-// QT, HT, CT, BQT, QTR), both of which keep the head's write until R2. It
-// imports nothing from the line modules, so the same file records the
+// QT, HT, CT, BQT, QTR), recorded at fork main. R2 changes both: A3 splits
+// up to the root (T2, Task 6), A4 acts at the range's start (U13, Task 6b).
+// It imports nothing from the line modules, so the same file records the
 // fixture at fork main.
 import { act } from "react-dom/test-utils";
 import { expect } from "vitest";

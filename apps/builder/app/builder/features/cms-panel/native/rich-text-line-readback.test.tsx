@@ -656,6 +656,11 @@ describe("a page range that appears where Lexical last left none is not read bac
       `<ol><li>Pw</li><li>${BQ("Q0w")}<img />k</li><li>Nw</li></ol>`,
     ],
   ];
+  // the twin caret: the end of the image's line, directly after the image
+  const P22_9_TWIN: Record<string, string> = {
+    TQI: "element:listitem@4",
+    QI: "element:listitem@2",
+  };
   const firstText = () => editable()!.querySelector("li span")!.firstChild!;
 
   test("P22-9: the browser's own caret under a node selection, Numbered list, then a letter: the letter after the image, both orders forced", async () => {
@@ -671,17 +676,12 @@ describe("a page range that appears where Lexical last left none is not read bac
         await settle();
         expect(caretKey(), shape).toBe("node:cms-image");
         await button("Numbered list")();
-        expect(caretKey(), shape).toBe("node:cms-image");
-        // the browser's next own caret, in the rebuilt list, there when the
-        // key comes and not yet reported
-        const hold = (event: Event) => event.stopImmediatePropagation();
-        document.addEventListener("selectionchange", hold, true);
-        try {
-          window.getSelection()!.collapse(firstText(), 0);
-          await userEvent.keyboard("k");
-        } finally {
-          document.removeEventListener("selectionchange", hold, true);
-        }
+        // R2 (T3): Numbered list acts at the twin caret, directly after the
+        // image, and leaves that caret, which the field puts on the page:
+        // no node selection is left for the browser to put its own caret
+        // under, so the letter is typed there
+        expect(caretKey(), shape).toBe(P22_9_TWIN[shape]);
+        await userEvent.keyboard("k");
         await settle();
         expect(written(onChange), shape).toBe(write);
       }

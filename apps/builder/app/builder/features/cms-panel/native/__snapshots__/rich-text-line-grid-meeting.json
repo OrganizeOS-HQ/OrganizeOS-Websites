@@ -557,8 +557,8 @@
   "QB el1 Bulleted list": {
     "write": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><p>Nw</p>",
     "calls": 1,
-    "caret": "element:root@3",
-    "typed": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p><br /></p><p>k</p><p>Nw</p>"
+    "caret": "element:paragraph@0",
+    "typed": "<p>Pw</p><blockquote><p>Q0w</p></blockquote><p>k<br /></p><p>Nw</p>"
   },
   "QB el1 Code": {
     "write": "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote><pre><code>\n</code></pre></li><li>Nw</li></ul>",

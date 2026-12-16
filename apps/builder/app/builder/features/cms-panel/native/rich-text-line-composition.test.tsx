@@ -1445,8 +1445,13 @@ describe("T83: the page composing with no composition key holds the read-back", 
       "<p>Pw</p><hr><p>Nw</p>",
       "Pw",
       nodeSelect("horizontalrule"),
-      "<p>a</p><hr /><p>Nw</p>",
-      undefined,
+      // R2, Task 11 (T81.4): the composition starts at the twin caret, the
+      // start of Nw, where it had started at the page's caret in Pw
+      "<p>Pw</p><hr /><p>a</p>",
+      // the caret this composition leaves is at the start of its paragraph,
+      // as it was in Pw's: Backspace there is the field's at a paragraph's
+      // start after a root rule
+      "<p>Pw</p><p>a</p>",
     ],
     [
       "QTR, the rule node-selected by a click on it",
@@ -1456,8 +1461,9 @@ describe("T83: the page composing with no composition key holds the read-back", 
         await userEvent.click(editable()!.querySelector("hr")!);
         await settle();
       },
-      "<ul><li>a</li><li><blockquote><p>Q0w</p></blockquote>T1w<hr /></li><li>Nw</li></ul>",
-      "<ul><li></li><li><blockquote><p>Q0w</p></blockquote>T1w<hr /></li><li>Nw</li></ul>",
+      // R2, Task 11 (T81.4): at the twin caret, the line after the rule
+      "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote>T1w<hr />a</li><li>Nw</li></ul>",
+      "<ul><li>Pw</li><li><blockquote><p>Q0w</p></blockquote>T1w<hr /></li><li>Nw</li></ul>",
     ],
   ];
   for (const [name, stored, word, select, composed, backspaced] of CASES) {
@@ -1466,6 +1472,17 @@ describe("T83: the page composing with no composition key holds the read-back", 
         const onChange = await mount(stored);
         await at(word, 1)();
         await select();
+        expect(caretKey(), name).toBe("node:horizontalrule");
+        // the page's caret at the field's start, where the browser places
+        // it for a composition when the page has none, set before the press:
+        // its selection change runs with no mark pending and the rule stays
+        // node-selected. The composition then finds the caret in place and
+        // makes no selection change of its own before it starts
+        const start = editable()!.querySelector("span")!.firstChild!;
+        await act(async () => {
+          window.getSelection()!.collapse(start, 0);
+        });
+        await settle();
         expect(caretKey(), name).toBe("node:horizontalrule");
         // the press's mark, pending: a pointerdown with no selection change
         // after it (the selecting step's own press used up its mark)
@@ -1485,6 +1502,11 @@ describe("T83: the page composing with no composition key holds the read-back", 
         });
         await settle();
         expect(caretKey(), name).toBe("node:horizontalrule");
+        const caret = window.getSelection()!;
+        expect(
+          [caret.isCollapsed, caret.anchorNode === start, caret.anchorOffset],
+          "the page's caret at the field's start"
+        ).toEqual([true, true, 0]);
         // the mark used up at the composition's second update
         let updates = 0;
         const reported: boolean[] = [];
@@ -1552,7 +1574,10 @@ const compositionLeftAtRule = async (stored: string, word: string) => {
     );
   });
   await settle();
-  expect(editorOf()!.isComposing(), "no composition key").toBe(false);
+  // R2, Task 11 (T81.4): the composition starts at the twin caret, so
+  // Lexical holds its key; the keydown that belongs to no composition ends
+  // both
+  expect(editorOf()!.isComposing(), "the composition's key").toBe(true);
   await keys("{ArrowRight}")();
   return onChange;
 };

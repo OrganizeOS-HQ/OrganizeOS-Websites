@@ -158,8 +158,8 @@
   "BR-Left-5": {
     "write": null,
     "calls": 0,
-    "caret": "element:listitem@1",
-    "typed": "<ul><li>פא</li><li><br />k<hr /></li><li>נו</li></ul>"
+    "caret": "element:listitem@2",
+    "typed": "<ul><li>פא</li><li><br /><hr />k</li><li>נו</li></ul>"
   },
   "BR-Right-1": {
     "write": null,
@@ -254,8 +254,8 @@
   "QBR-Left-5": {
     "write": null,
     "calls": 0,
-    "caret": "element:listitem@2",
-    "typed": "<ul><li>פא</li><li><blockquote><p>קבג</p></blockquote><br />k<hr /></li><li>נו</li></ul>"
+    "caret": "element:listitem@3",
+    "typed": "<ul><li>פא</li><li><blockquote><p>קבג</p></blockquote><br /><hr />k</li><li>נו</li></ul>"
   },
   "QBR-Right-1": {
     "write": null,

@@ -5,11 +5,10 @@
 // neighbour, both ends element points), forward and backward, in a lined
 // item and in ordinary content, by every entry point. A cell asserts that
 // what the removal took equals `$rangeOracle` of the range (H), with no
-// console error and the step under 2,000 ms. Divider over a range takes the
-// head's path and removes nothing (check 2, A4). A composition over a
-// backward range removes the range, writes its text once and leaves no
-// composition-start character, as the forward range does (P13-4, T30.5;
-// Task 20, 16.19 to 16.21).
+// console error and the step under 2,000 ms. Divider over a range removes
+// nothing (check 2, U13). A composition over a backward range removes the
+// range, writes its text once and leaves no composition-start character,
+// as the forward range does (P13-4, T30.5; Task 20, 16.19 to 16.21).
 import { expect, vi } from "vitest";
 import { act } from "react-dom/test-utils";
 import { userEvent } from "@vitest/browser/context";
@@ -348,7 +347,7 @@ export const expectRemovalCell = async (cell: RemovalCell) => {
   expect(record.ms, "the step in ms").toBeLessThan(2000);
   const { before, start, end, after } = record;
   if (cell.entry[0] === "Divider") {
-    // the head's path over a range: nothing removed, a rule added
+    // U13: over a range nothing is removed, a rule is added
     expect(after.replace(/―/g, ""), "Divider removes nothing").toBe(
       before.replace(/―/g, "")
     );

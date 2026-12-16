@@ -504,9 +504,26 @@ const withoutInline = (html: string | null) =>
  */
 export const differenceOf = (
   record: Record1510,
-  fixture: Fixture1510[string]
+  fixture: Fixture1510[string],
+  cell?: Pick<Cell1510, "action" | "html">
 ): string | null => {
   const errors = fixture.errors ?? [];
+  // R2's U8: at a caret at a root quote's edge with a root rule beside the
+  // quote, where the head writes nothing, Backspace or Delete removes that
+  // rule and nothing else, and the caret stays
+  const rules = (html: string) => (html.match(/<hr\b/g) ?? []).length;
+  if (
+    cell !== undefined &&
+    (cell.action === "bs" || cell.action === "del") &&
+    fixture.write === null &&
+    fixture.before.includes("|") === false &&
+    record.calls === 1 &&
+    record.write !== null &&
+    rules(record.write) === rules(cell.html) - 1 &&
+    record.caret === fixture.before
+  ) {
+    return "U8: a delete at a root quote's edge removes the root rule beside it (R2)";
+  }
   if (errors.some((error) => error.includes("to have a parent"))) {
     return "the head throws and loses the letter (15.10)";
   }

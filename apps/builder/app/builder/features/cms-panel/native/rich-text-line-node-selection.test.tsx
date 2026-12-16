@@ -191,12 +191,13 @@ const ROWS: Row[] = [
     source: "from M58; D15 (the head's result)",
   },
   {
-    // M30 (T23): the composition writes the head's result; the letter after it lands after the rule
-    name: "D15: composed text keeps the head's result",
+    // M30 (T23); R2, Task 11 (T81.4, D15 with K8): the composition lands
+    // directly after the rule, as a typed letter does
+    name: "T81.4: composed text lands directly after the rule",
     action: ime("a"),
-    write: "<ul><li>axq<hr />yq</li></ul>",
-    typed: "<ul><li>axq<hr />kyq</li></ul>",
-    source: "from M30; D15",
+    write: "<ul><li>xq<hr />ayq</li></ul>",
+    typed: "<ul><li>xq<hr />akyq</li></ul>",
+    source: "from M30; D15, T81.4",
   },
   {
     name: "I: a plain-text paste over a selected rule leaves the caret after the paste",

@@ -79,8 +79,12 @@ const serverProject = {
 // tests, its generated sweeps, and everything else in the two panels. A file
 // joins a project by its name; scripts/check-every-test-runs.mjs fails when
 // two projects collect one file. The line rules' tests run as seven more
-// projects for the same reason: the assertion files in two (lines, and
-// lines-b for its slowest files) and the grids in five (grids-a to grids-e).
+// projects for the same reason: the assertion files in three (lines,
+// lines-b for its slowest files, lines-c for the next two) and the grids in
+// five (grids-a to grids-e). R2's decorator tests run as three more
+// projects (decorators, decorators-b for the arrow files, and decorators-c
+// for the Block type over a decorated range and Divider beside a quote's
+// empty blocks files), which the rich-text project excludes by their prefix.
 const cmsPanelTests =
   "app/builder/features/{cms-panel,organizeos-panel}/**/*.{test,spec}.{ts,tsx}";
 const richTextTests =
@@ -91,6 +95,20 @@ const richTextSweeps = [
 ];
 const richTextLineTests =
   "app/builder/features/cms-panel/native/rich-text-line-*.{test,spec}.{ts,tsx}";
+const richTextDecoratorTests =
+  "app/builder/features/cms-panel/native/rich-text-decorator-*.{test,spec}.{ts,tsx}";
+// The arrow files run as the decorators-b project and the two files below
+// as the decorators-c project; the decorators project excludes both, so no
+// file is in two projects.
+const richTextDecoratorTestsB =
+  "app/builder/features/cms-panel/native/rich-text-decorator-arrows*.{test,spec}.{ts,tsx}";
+const richTextDecoratorTestsC = [
+  "converted-decorated",
+  "divider-quote-blocks",
+].map(
+  (name) =>
+    `app/builder/features/cms-panel/native/rich-text-decorator-${name}.{test,spec}.{ts,tsx}`
+);
 const richTextLineGrids = [
   "app/builder/features/cms-panel/native/rich-text-line-grid-*.{test,spec}.{ts,tsx}",
   "app/builder/features/cms-panel/native/rich-text-line-clicks.{test,spec}.{ts,tsx}",
@@ -100,6 +118,12 @@ const richTextLineGrids = [
 // The slowest line assertion files run as the lines-b project; the lines
 // project excludes them, so no file is in two projects (Task 25).
 const richTextLineTestsB = ["press", "readback", "walks"].map(
+  (name) =>
+    `app/builder/features/cms-panel/native/rich-text-line-${name}.{test,spec}.{ts,tsx}`
+);
+// The composition and toolbar files run as the lines-c project, so the lines
+// leg keeps room under its bound (R2, Task 1).
+const richTextLineTestsC = ["composition", "toolbar"].map(
   (name) =>
     `app/builder/features/cms-panel/native/rich-text-line-${name}.{test,spec}.{ts,tsx}`
 );
@@ -180,7 +204,7 @@ const projects = [
     "core",
     "builder-cms-rich-text",
     [richTextTests],
-    [...richTextSweeps, richTextLineTests],
+    [...richTextSweeps, richTextLineTests, richTextDecoratorTests],
     [richTextNet]
   ),
   browserProject(
@@ -194,7 +218,7 @@ const projects = [
     "core",
     "builder-cms-rich-text-lines",
     [richTextLineTests],
-    [...richTextLineGrids, ...richTextLineTestsB],
+    [...richTextLineGrids, ...richTextLineTestsB, ...richTextLineTestsC],
     [richTextNet],
     pinnedTextRendering
   ),
@@ -202,6 +226,38 @@ const projects = [
     "core",
     "builder-cms-rich-text-lines-b",
     richTextLineTestsB,
+    [],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-lines-c",
+    richTextLineTestsC,
+    [],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-decorators",
+    [richTextDecoratorTests],
+    [richTextDecoratorTestsB, ...richTextDecoratorTestsC],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-decorators-b",
+    [richTextDecoratorTestsB],
+    [],
+    [richTextNet],
+    pinnedTextRendering
+  ),
+  browserProject(
+    "core",
+    "builder-cms-rich-text-decorators-c",
+    richTextDecoratorTestsC,
     [],
     [richTextNet],
     pinnedTextRendering

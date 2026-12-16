@@ -1543,6 +1543,13 @@ export type EditCase = {
   typed?: string;
   fixedPoint?: boolean;
   source?: unknown;
+  /**
+   * The place made an edit of its own (a press on a rule, then Backspace).
+   * With nothing written, one Ctrl+Z then undoes the place's edit: the
+   * check is that it restores the state as mounted (the action added no
+   * undo step), and that Ctrl+Y brings back the state after the action.
+   */
+  placeWrites?: boolean;
 } & (
   | { write: string | null; writeMatches?: undefined }
   | {
@@ -1595,10 +1602,14 @@ const timed = async (step: Step) => {
 
 /** Mounts, places, acts, and records the write, undo and redo. */
 export const recordEdit = async (
-  edit: Pick<EditCase, "stored" | "place" | "action">,
+  edit: Pick<EditCase, "stored" | "place" | "action" | "placeWrites">,
   options: RecordOptions = {}
 ): Promise<EditRecord> => {
   let onChange = await mount(edit.stored);
+  const mounted =
+    edit.placeWrites === true
+      ? editorOf()!.getEditorState().toJSON()
+      : undefined;
   await edit.place?.();
   let editor = editorOf()!;
   let before = editor.getEditorState().toJSON();
@@ -1648,19 +1659,24 @@ export const recordEdit = async (
   const afterAction = editor.getEditorState().toJSON();
   times.push(await timed(keys("{Control>}z{/Control}")));
   // an edit: the state and caret before it; none: Ctrl+Z changes nothing
-  // and fires no onChange
-  record.undoRestores =
-    sameState(before, editor.getEditorState().toJSON()) &&
-    (write === null
-      ? onChange.mock.calls.length === calls
-      : caretKey(editor) === caretBefore);
+  // and fires no onChange (after a place that wrote, it undoes the place's
+  // edit and restores the state as mounted)
+  const placeUndone = write === null && mounted !== undefined;
+  record.undoRestores = placeUndone
+    ? sameState(mounted, editor.getEditorState().toJSON())
+    : sameState(before, editor.getEditorState().toJSON()) &&
+      (write === null
+        ? onChange.mock.calls.length === calls
+        : caretKey(editor) === caretBefore);
   const callsBeforeRedo = onChange.mock.calls.length;
   times.push(await timed(keys("{Control>}y{/Control}")));
   record.redoEquals =
     sameState(afterAction, editor.getEditorState().toJSON()) &&
-    (write === null
-      ? onChange.mock.calls.length === callsBeforeRedo
-      : short(lastHtml(onChange)) === write);
+    (placeUndone
+      ? true
+      : write === null
+        ? onChange.mock.calls.length === callsBeforeRedo
+        : short(lastHtml(onChange)) === write);
   if (options.typeAfter) {
     times.push(await timed(letter));
     record.typed = short(lastHtml(onChange));
