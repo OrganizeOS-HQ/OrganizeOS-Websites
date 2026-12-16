@@ -343,3 +343,46 @@ describe("the detach basis (token reuse plan, D1)", () => {
     });
   });
 });
+
+describe("the detach basis's malformed shapes (code review item 2)", () => {
+  const live = {
+    buildId: "b",
+    agentVersion: 8,
+    agentTransactionId: "organizeos-agent:x",
+    instances: JSON.stringify([
+      {
+        type: "instance",
+        id: "a",
+        component: "ws:element",
+        tag: "div",
+        children: [],
+      },
+    ]),
+    styleSourceSelections: JSON.stringify([{ instanceId: "a", values: ["t"] }]),
+  };
+  const read = async (row: Record<string, unknown>) => {
+    const { client } = makeClient([{ data: row, error: null }]);
+    return readSnapshotDetachBasis(client, "p");
+  };
+
+  test("a selection record with no values, or an empty record, fails the restore's schema: undefined", async () => {
+    expect(
+      await read({ ...live, styleSourceSelections: "[{}]" })
+    ).toBeUndefined();
+    expect(
+      await read({
+        ...live,
+        styleSourceSelections: '[{"instanceId":"a"}]',
+      })
+    ).toBeUndefined();
+    expect(await read({ ...live, instances: "[{}]" })).toBeUndefined();
+  });
+
+  test("empty lists pass the schemas; the write path's guards judge them", async () => {
+    expect((await read({ ...live, instances: "[]" }))?.instances.size).toBe(0);
+    expect(
+      (await read({ ...live, styleSourceSelections: "[]" }))
+        ?.styleSourceSelections.size
+    ).toBe(0);
+  });
+});

@@ -13,7 +13,12 @@ import {
   parseInstanceData,
   parseStyleSourceSelections,
 } from "@webstudio-is/project-build/persistence";
-import type { Instances, StyleSourceSelections } from "@webstudio-is/sdk";
+import {
+  instances as instancesSchema,
+  styleSourceSelections as styleSourceSelectionsSchema,
+  type Instances,
+  type StyleSourceSelections,
+} from "@webstudio-is/sdk";
 import type { AgentSnapshotContent } from "./organizeos-agent-payload.server";
 
 type Answer = PromiseLike<{ data: unknown; error: unknown }>;
@@ -272,8 +277,9 @@ export type AgentSnapshotDetachBasis = {
 
 /**
  * One select of the row for a detach. Undefined when there is no row, or
- * when a column does not parse with the parsers the restore uses: then no
- * element qualifies. A store error throws, as every read here.
+ * when a column does not parse with the parsers the restore uses or fails
+ * the schemas it checks them with (a record with no values, an instance with
+ * no id): then no element qualifies. A store error throws, as every read here.
  */
 export const readSnapshotDetachBasis = async (
   client: AgentSnapshotClient,
@@ -291,17 +297,28 @@ export const readSnapshotDetachBasis = async (
   ) {
     return;
   }
+  let instances: Instances;
+  let styleSourceSelections: StyleSourceSelections;
   try {
-    return {
-      buildId: row.buildId,
-      agentVersion: row.agentVersion as number | null,
-      agentTransactionId: row.agentTransactionId as string | null,
-      instances: parseInstanceData(row.instances),
-      styleSourceSelections: parseStyleSourceSelections(
-        row.styleSourceSelections
-      ),
-    };
+    instances = parseInstanceData(row.instances);
+    styleSourceSelections = parseStyleSourceSelections(
+      row.styleSourceSelections
+    );
   } catch {
     return;
   }
+  if (
+    instancesSchema.safeParse(instances).success === false ||
+    styleSourceSelectionsSchema.safeParse(styleSourceSelections).success ===
+      false
+  ) {
+    return;
+  }
+  return {
+    buildId: row.buildId,
+    agentVersion: row.agentVersion as number | null,
+    agentTransactionId: row.agentTransactionId as string | null,
+    instances,
+    styleSourceSelections,
+  };
 };
