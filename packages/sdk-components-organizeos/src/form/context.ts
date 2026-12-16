@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { FormStepContext } from "./steps";
 
 /** A form field as the platform describes it (`GET /v1/forms`, `fields[]`). */
 export type FormFieldConfig = {
@@ -90,6 +91,8 @@ export type FormPart = {
    * outside any Form Step, which counts as step 1.
    */
   step?: 1 | 2;
+  /** A Form Step's own mark: it sits inside another Form Step. */
+  nested?: boolean;
 };
 
 /** What a root shares with its parts. */
@@ -106,6 +109,11 @@ export type FormRoot = {
   fieldErrors: ReadonlyMap<string, string>;
   /** The root's current state, in the family's own state names. */
   state: string;
+  /**
+   * The step the root shows, 1 or 2: a Form Step whose number it is not
+   * hides itself. Undefined for a root without steps.
+   */
+  step?: 1 | 2;
 };
 
 export const FormRootContext = createContext<FormRoot | undefined>(undefined);
@@ -136,18 +144,33 @@ export const usePartRegistry = () => {
   return { parts, register };
 };
 
-/** The part's side: register with the closest root, if there is one. */
+/**
+ * The part's side: register with the closest root, if there is one. A part
+ * inside a Form Step registers with that step's number; a Form Step passes
+ * its own.
+ */
 export const useRegisterPart = (part: FormPart | undefined) => {
   const register = useContext(FormRootContext)?.register;
+  const enclosing = useContext(FormStepContext)?.step;
   const kind = part?.kind;
   const name = part?.name;
   const read = part?.read;
   const collect = part?.collect;
   const element = part?.element;
+  const step = part?.step ?? enclosing;
+  const nested = part?.nested;
   useLayoutEffect(() => {
     if (register === undefined || kind === undefined) {
       return;
     }
-    return register({ kind, name, read, collect, element });
-  }, [register, kind, name, read, collect, element]);
+    return register({
+      kind,
+      name,
+      read,
+      collect,
+      element,
+      ...(step === undefined ? {} : { step }),
+      ...(nested === undefined ? {} : { nested }),
+    });
+  }, [register, kind, name, read, collect, element, step, nested]);
 };
