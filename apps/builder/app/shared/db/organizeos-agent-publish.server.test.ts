@@ -621,7 +621,11 @@ describe("page meta (plan amendment B9)", () => {
 });
 
 describe("token reuse and the image fix publish as the person's own styles (plan 2026-12-09, A1-8, P4)", () => {
-  /** What the write module's planner builds from the fixture's tokens. */
+  /**
+   * A context like the write module's, written by hand: the fixture's tokens
+   * by name, each taken as attachable (brand is). The write path's own
+   * computation is covered in the write test.
+   */
   const contextOf = (
     state: BuilderState,
     imageAssetIds: ReadonlySet<string>

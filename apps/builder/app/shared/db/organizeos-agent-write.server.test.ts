@@ -3236,3 +3236,300 @@ describe("the image fix on website_set_styles (token reuse plan, A1-6, P2, P3)",
     }
   });
 });
+
+describe("code review follow-ups (token reuse plan, A-1)", () => {
+  const detach = (
+    write: ReturnType<typeof setup>["write"],
+    elementIds: string[]
+  ) =>
+    write("website_attach_token", {
+      pageId: "home",
+      tokenId: "brandToken",
+      elementIds,
+      detach: true,
+    });
+  const refusedFor = (elementId: string) => ({
+    ok: false,
+    code: "invalid_input",
+    reason: "token_not_detachable",
+    detail: elementId,
+  });
+  /** An agent insert, so the snapshot is live; returns the new element's id. */
+  const agentParagraph = async (
+    db: MemoryDb,
+    write: ReturnType<typeof setup>["write"]
+  ) => {
+    const answer = await write("website_insert_html", {
+      pageId: "home",
+      parentId: "homeBody",
+      position: "end",
+      html: '<p class="brand">Added</p>',
+    });
+    expect(answer).toMatchObject({ ok: true });
+    row(db).updatedAt = new Date(db.now()).toISOString();
+    return (answer as unknown as { result: { elementIds: string[] } }).result
+      .elementIds[0];
+  };
+  const styles = (
+    write: ReturnType<typeof setup>["write"],
+    css: string,
+    extra: Record<string, unknown> = {}
+  ) =>
+    write("website_set_styles", {
+      pageId: "home",
+      elementId: "image",
+      css,
+      ...extra,
+    });
+  const fitContentAt = (db: MemoryDb) => {
+    const sources = new Set(selectionOf(db, "image") ?? []);
+    return [...parseStyles(row(db).styles).values()]
+      .filter(
+        (style) =>
+          sources.has(style.styleSourceId) &&
+          style.property === "width" &&
+          JSON.stringify(style.value) ===
+            JSON.stringify({ type: "keyword", value: "fit-content" })
+      )
+      .map((style) => style.breakpointId)
+      .sort();
+  };
+  const changedCount = (answer: unknown) =>
+    (answer as { result: { changedCount: number } }).result.changedCount;
+  const next = (db: MemoryDb) => {
+    row(db).updatedAt = new Date(db.now()).toISOString();
+  };
+
+  describe("item 1: the fix does not block itself across breakpoints", () => {
+    test("a height at bp767, then one at the base: both get the fix", async () => {
+      const { db, write } = setup();
+      expect(
+        changedCount(
+          await styles(write, "height: 40px", { breakpointId: "bp767" })
+        )
+      ).toBe(2);
+      next(db);
+      expect(changedCount(await styles(write, "height: 60px"))).toBe(2);
+      expect(fitContentAt(db)).toEqual(["base", "bp767"]);
+    });
+
+    test("a height at the base, then one at bp767: both get the fix", async () => {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, "height: 60px"))).toBe(2);
+      next(db);
+      expect(
+        changedCount(
+          await styles(write, "height: 40px", { breakpointId: "bp767" })
+        )
+      ).toBe(2);
+      expect(fitContentAt(db)).toEqual(["base", "bp767"]);
+    });
+
+    test("a person's width in the local source still blocks", async () => {
+      const { db, write } = setup();
+      expect(
+        await styles(write, "width: 20px", { breakpointId: "bp479" })
+      ).toMatchObject({ ok: true });
+      next(db);
+      expect(changedCount(await styles(write, "height: 60px"))).toBe(1);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+  });
+
+  describe("item 3: height auto is no trigger", () => {
+    test("on website_set_styles", async () => {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, "height: auto"))).toBe(1);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+
+    test("on insert", async () => {
+      const { db, write } = setup();
+      const answer = await write("website_insert_html", {
+        pageId: "home",
+        parentId: "homeBody",
+        position: "end",
+        html: '<img src="asset:img1" alt="" style="height:auto">',
+      });
+      expect(answer).toMatchObject({ ok: true });
+      expect(
+        [...parseStyles(row(db).styles).values()].some(
+          (style) => style.property === "width"
+        )
+      ).toBe(false);
+    });
+  });
+
+  describe("item 4: a later crop takes the fix off", () => {
+    test("height, then object-fit in a later call: no fit-content width, and changedCount counts the removal", async () => {
+      const { db, write } = setup();
+      expect(changedCount(await styles(write, "height: 320px"))).toBe(2);
+      next(db);
+      const answer = await styles(write, "object-fit: cover");
+      expect(answer).toMatchObject({ ok: true });
+      expect(changedCount(answer)).toBe(2);
+      expect(fitContentAt(db)).toEqual([]);
+      const props = [...parseStyles(row(db).styles).values()]
+        .filter((style) =>
+          new Set(selectionOf(db, "image")).has(style.styleSourceId)
+        )
+        .map((style) => style.property)
+        .sort();
+      expect(props).toEqual(["height", "objectFit"]);
+    });
+
+    test("aspect-ratio takes it off too", async () => {
+      const { db, write } = setup();
+      await styles(write, "height: 320px");
+      next(db);
+      expect(changedCount(await styles(write, "aspect-ratio: 1"))).toBe(2);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+
+    test("only at that breakpoint and state, and not when the call writes a width", async () => {
+      const { db, write } = setup();
+      await styles(write, "height: 320px");
+      next(db);
+      expect(
+        changedCount(
+          await styles(write, "object-fit: cover", { breakpointId: "bp767" })
+        )
+      ).toBe(1);
+      expect(fitContentAt(db)).toEqual(["base"]);
+      next(db);
+      expect(
+        changedCount(await styles(write, "object-fit: cover; width: 50%"))
+      ).toBe(2);
+      expect(fitContentAt(db)).toEqual([]);
+    });
+  });
+
+  describe("item 2: a malformed detach basis qualifies nothing", () => {
+    const shapes: Array<
+      [string, "instances" | "styleSourceSelections", string]
+    > = [
+      ["instances []", "instances", "[]"],
+      ["selections []", "styleSourceSelections", "[]"],
+      ["selections [{}]", "styleSourceSelections", "[{}]"],
+      [
+        "a selection record with no values",
+        "styleSourceSelections",
+        '[{"instanceId":"section"}]',
+      ],
+    ];
+    test.each(shapes)(
+      "%s: a person's token stays on section",
+      async (_name, column, text) => {
+        const { db, commits, write } = setup();
+        await agentParagraph(db, write);
+        db.snapshots.get(memoryProjectId)![column] = text;
+        expect(await detach(write, ["section"])).toEqual(refusedFor("section"));
+        expect(commits).toHaveLength(1);
+        expect(selectionOf(db, "section")).toEqual([
+          "brandToken",
+          "sectionLocal",
+        ]);
+      }
+    );
+
+    test("instances []: even the agent's own element is refused (the home root guard)", async () => {
+      const { db, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.snapshots.get(memoryProjectId)!.instances = "[]";
+      expect(await detach(write, [id])).toEqual(refusedFor(id));
+    });
+
+    test("selections []: an element the agent added still qualifies by clause one", async () => {
+      const { db, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.snapshots.get(memoryProjectId)!.styleSourceSelections = "[]";
+      expect(await detach(write, [id])).toMatchObject({
+        ok: true,
+        result: { changedCount: 1 },
+      });
+    });
+  });
+
+  describe("item 5: a row ahead of the loaded build", () => {
+    /** Every listed load is followed by another agent write that settles. */
+    const parallelAfterLoads = (
+      db: MemoryDb,
+      deps: AgentWriteDeps,
+      loads: number
+    ) => {
+      const load = deps.loadAgentBuild;
+      let count = 0;
+      deps.loadAgentBuild = async (ctx, organizationId) => {
+        const loaded = await load(ctx, organizationId);
+        count += 1;
+        if (count <= loads) {
+          const build = row(db);
+          build.version += 1;
+          build.lastTransactionId = `organizeos-agent:parallel-${count}`;
+          const snapshot = db.snapshots.get(memoryProjectId)!;
+          snapshot.agentVersion = build.version;
+          snapshot.agentTransactionId = build.lastTransactionId;
+        }
+        return loaded;
+      };
+    };
+
+    test("the attempt is retried, and the second reads the row live", async () => {
+      const { db, deps, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.advance(AGENT_BUSY_WINDOW_MS);
+      parallelAfterLoads(db, deps, 1);
+      expect(await detach(write, [id])).toMatchObject({
+        ok: true,
+        result: { changedCount: 1, version: 10 },
+      });
+    });
+
+    test("ahead on both attempts: refused, nothing committed", async () => {
+      const { db, deps, commits, write } = setup();
+      const id = await agentParagraph(db, write);
+      db.advance(AGENT_BUSY_WINDOW_MS);
+      parallelAfterLoads(db, deps, 2);
+      expect(await detach(write, [id])).toEqual(refusedFor(id));
+      expect(commits).toHaveLength(1);
+    });
+  });
+
+  test("item 6: the write path's own token table, by name", async () => {
+    const { db, write } = setup();
+    withPersonTokens(db);
+    const sources = JSON.parse(row(db).styleSources) as unknown[];
+    sources.push(
+      { type: "token", id: "dupA", name: "dup" },
+      { type: "token", id: "dupB", name: "dup" }
+    );
+    row(db).styleSources = JSON.stringify(sources);
+    const answer = await write("website_insert_html", {
+      pageId: "home",
+      parentId: "homeBody",
+      position: "end",
+      html: '<p class="remote dup brand wide nowhere">x</p><img class="wide" src="asset:img1" alt="" style="height:46px">',
+    });
+    expect(answer).toMatchObject({
+      ok: true,
+      result: {
+        attachedTokenCount: 3,
+        droppedClassCount: 3,
+        droppedClassNames: ["remote", "dup", "nowhere"],
+      },
+    });
+    const [paragraph, image] = (
+      answer as unknown as { result: { elementIds: string[] } }
+    ).result.elementIds;
+    expect(selectionOf(db, paragraph)).toEqual(["brandToken", "wideToken"]);
+    // wide sets an image's inline size: no width: fit-content is added
+    const imageSources = new Set(selectionOf(db, image));
+    expect(imageSources.has("wideToken")).toBe(true);
+    expect(
+      [...parseStyles(row(db).styles).values()].some(
+        (style) =>
+          imageSources.has(style.styleSourceId) && style.property === "width"
+      )
+    ).toBe(false);
+  });
+});

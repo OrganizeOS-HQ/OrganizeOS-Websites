@@ -31,7 +31,6 @@ import {
   AGENT_REPORTED_CLASS_NAMES_MAX,
   AGENT_STYLE_STATES,
   IMAGE_FIX_BLOCKERS,
-  IMAGE_HEIGHT_PROPERTIES,
   IMAGE_HOLDER,
   attributeAllowed,
   attributeValueAllowed,
@@ -44,7 +43,10 @@ import {
   tokenNameAllowed,
   type AgentRefusal,
 } from "./organizeos-agent-rules.server";
-import { styleDeclarationAllowed } from "./organizeos-agent-styles.server";
+import {
+  styleDeclarationAllowed,
+  triggersImageFix,
+} from "./organizeos-agent-styles.server";
 
 export type AgentFragmentRefusal = AgentRefusal;
 
@@ -357,7 +359,8 @@ export const checkAgentFragment = (
         // Its names are kept aside, to attach the site's own tokens.
         if (typeof prop.value === "string") {
           classNamesByInstance.set(instance.id, [
-            ...new Set(prop.value.split(/\s+/).filter(Boolean)),
+            // HTML's whitespace, not JavaScript's \s
+            ...new Set(prop.value.split(/[ \t\n\f\r]+/).filter(Boolean)),
           ]);
         } else {
           droppedClassCount += 1;
@@ -658,7 +661,7 @@ const addImageWidthFixes = (
       { breakpointId: string; state?: string }
     >();
     for (const style of ownStyles) {
-      if (IMAGE_HEIGHT_PROPERTIES.has(style.property)) {
+      if (triggersImageFix(style.property, style.value)) {
         triggers.set(JSON.stringify([style.breakpointId, style.state ?? ""]), {
           breakpointId: style.breakpointId,
           state: style.state,

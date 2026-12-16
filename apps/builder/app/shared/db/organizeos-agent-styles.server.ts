@@ -18,6 +18,7 @@ import type { StyleDecl } from "@webstudio-is/sdk";
 import {
   AGENT_STYLE_STATES,
   IMAGE_FIX_BLOCKERS,
+  IMAGE_HEIGHT_PROPERTIES,
   detailOf,
 } from "./organizeos-agent-rules.server";
 
@@ -510,15 +511,38 @@ export const tokenAttachable = (
  */
 export const declaresImageWidth = (
   sourceIds: ReadonlySet<string>,
-  styles: Iterable<StyleDecl>
+  styles: Iterable<StyleDecl>,
+  /**
+   * The image's own local source: a width: fit-content there is the fix
+   * itself, at another breakpoint or state, and blocks nothing.
+   */
+  ownLocalId?: string
 ): boolean => {
   for (const style of styles) {
     if (
       sourceIds.has(style.styleSourceId) &&
-      IMAGE_FIX_BLOCKERS.has(style.property)
+      IMAGE_FIX_BLOCKERS.has(style.property) &&
+      (style.styleSourceId === ownLocalId &&
+        style.property === "width" &&
+        isFitContent(style.value)) === false
     ) {
       return true;
     }
   }
   return false;
 };
+
+/** The keyword fit-content, the value the image fix writes. */
+export const isFitContent = (value: StyleValue): boolean =>
+  value?.type === "keyword" && value.value.toLowerCase() === "fit-content";
+
+/**
+ * A declaration that triggers the image fix: a height or block size (P3)
+ * whose value is not the keyword auto, which leaves the shape to the image.
+ */
+export const triggersImageFix = (
+  property: string,
+  value: StyleValue
+): boolean =>
+  IMAGE_HEIGHT_PROPERTIES.has(property) &&
+  (value?.type === "keyword" && value.value.toLowerCase() === "auto") === false;

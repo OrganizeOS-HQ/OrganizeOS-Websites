@@ -1229,3 +1229,24 @@ describe("the image fix on insert (plan 2026-12-09, A1-3, R-A5, P2, P3)", () => 
     );
   });
 });
+
+describe("code review items 3 and 7", () => {
+  test("a height of auto adds no width", () => {
+    const { fragment } = accept(
+      '<img src="asset:img1" alt="" style="height:auto">'
+    );
+    expect(fragment.styles.some((style) => style.property === "width")).toBe(
+      false
+    );
+  });
+
+  test("class names split on HTML whitespace only: a no-break space is part of a name", () => {
+    const prepared = accept('<p class="brand&nbsp;brand">x</p>');
+    expect(prepared.attachedTokenCount).toBe(0);
+    expect(prepared.droppedClassCount).toBe(1);
+    expect(prepared.droppedClassNames).toEqual([]);
+    const tabbed = accept('<p class="brand&#9;x&#12;y">x</p>');
+    expect(tabbed.attachedTokenCount).toBe(1);
+    expect(tabbed.droppedClassNames).toEqual(["x", "y"]);
+  });
+});

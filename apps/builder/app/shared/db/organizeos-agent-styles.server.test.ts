@@ -6,7 +6,9 @@ import {
   AGENT_CSS_FUNCTIONS,
   declarationAttachable,
   declaresImageWidth,
+  isFitContent,
   tokenAttachable,
+  triggersImageFix,
   parseAgentDeclarations,
   styleDeclarationAllowed,
   stylePropertyAllowed,
@@ -744,5 +746,51 @@ describe("attachability of a person's token (plan 2026-12-09, A1-2, R-A2, R-A3, 
     expect(
       declaresImageWidth(new Set(["other"]), [decl("width", px(10))])
     ).toBe(false);
+  });
+});
+
+describe("the image fix's triggers and its own width (code review items 1 and 3)", () => {
+  const decl = (
+    styleSourceId: string,
+    property: string,
+    value: StyleValue
+  ): StyleDecl => ({
+    styleSourceId,
+    breakpointId: "bp767",
+    property: property as StyleDecl["property"],
+    value,
+  });
+  const fit: StyleValue = { type: "keyword", value: "fit-content" };
+
+  test("a height or block size triggers, auto does not", () => {
+    expect(triggersImageFix("height", px(46))).toBe(true);
+    expect(triggersImageFix("blockSize", px(46))).toBe(true);
+    expect(triggersImageFix("height", { type: "keyword", value: "auto" })).toBe(
+      false
+    );
+    expect(triggersImageFix("height", { type: "keyword", value: "AUTO" })).toBe(
+      false
+    );
+    expect(triggersImageFix("maxHeight", px(46))).toBe(false);
+  });
+
+  test("width: fit-content in the image's own local source blocks nothing; elsewhere it blocks", () => {
+    const sources = new Set(["local", "token"]);
+    expect(isFitContent(fit)).toBe(true);
+    expect(
+      declaresImageWidth(sources, [decl("local", "width", fit)], "local")
+    ).toBe(false);
+    expect(declaresImageWidth(sources, [decl("local", "width", fit)])).toBe(
+      true
+    );
+    expect(
+      declaresImageWidth(sources, [decl("token", "width", fit)], "local")
+    ).toBe(true);
+    expect(
+      declaresImageWidth(sources, [decl("local", "width", px(20))], "local")
+    ).toBe(true);
+    expect(
+      declaresImageWidth(sources, [decl("local", "inlineSize", fit)], "local")
+    ).toBe(true);
   });
 });
