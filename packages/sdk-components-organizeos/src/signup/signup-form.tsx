@@ -30,6 +30,7 @@ import {
   type AnswerStates,
 } from "../form/submit";
 import { readPageShareCode } from "../share-code/share-code";
+import { buildSignupBody } from "./body";
 import { useShareCodeCarrier } from "../share-code/use-share-code-carrier";
 import {
   isRequiredField,
@@ -92,58 +93,6 @@ const honeypotStyle: CSSProperties = {
   clip: "rect(0, 0, 0, 0)",
   whiteSpace: "nowrap",
   border: 0,
-};
-
-/**
- * The `POST /api/public/site/v1/signups` body. `shareCode` is the visit's share
- * code, sent as `referral_code` (the platform's name) only when the page has
- * one; without it the key is left out.
- */
-const buildSignupBody = ({
-  formId,
-  fields,
-  parts,
-  pagePath,
-  honeypot,
-  shareCode,
-}: {
-  formId: string | undefined;
-  fields: readonly FormFieldConfig[];
-  parts: readonly FormPart[];
-  pagePath: string;
-  honeypot: string;
-  shareCode: string | undefined;
-}) => {
-  const values = new Map<string, string>();
-  for (const part of parts) {
-    if (
-      part.kind !== "input" ||
-      part.name === undefined ||
-      part.read === undefined
-    ) {
-      continue;
-    }
-    // two inputs for one field: keep the one the visitor filled in
-    if (values.get(part.name)) {
-      continue;
-    }
-    values.set(part.name, part.read());
-  }
-  // only the form's own fields, in the form's order
-  const entries: Array<[string, string]> = [];
-  for (const field of fields) {
-    const value = values.get(field.name);
-    if (value !== undefined) {
-      entries.push([field.name, value]);
-    }
-  }
-  return {
-    ...(formId === undefined ? {} : { form_id: formId }),
-    fields: Object.fromEntries(entries),
-    page_path: pagePath,
-    website: honeypot,
-    ...(shareCode === undefined ? {} : { referral_code: shareCode }),
-  };
 };
 
 /**

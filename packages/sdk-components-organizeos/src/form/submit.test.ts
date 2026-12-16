@@ -21,6 +21,13 @@ import signupSubscribed from "../__fixtures__/signups/response-subscribed.json";
 import signupUnavailable from "../__fixtures__/signups/response-unavailable.json";
 import rsvpShareCode from "../__fixtures__/rsvps/request-share-code.json";
 import signupShareCode from "../__fixtures__/signups/request-share-code.json";
+import signupContinue from "../__fixtures__/signups/response-continue.json";
+import signupStart from "../__fixtures__/signups/request-start.json";
+import signupFinish from "../__fixtures__/signups/request-finish.json";
+import memberContinue from "../__fixtures__/member-signups/response-continue.json";
+import memberStart from "../__fixtures__/member-signups/request-start.json";
+import memberFinish from "../__fixtures__/member-signups/request-finish.json";
+import memberInvalidRequest from "../__fixtures__/member-signups/response-invalid-request.json";
 import {
   postToPlatform,
   postWithShareCode,
@@ -579,3 +586,85 @@ test("does not ask again for another error, for a body without a code, or a seco
     expect(never).not.toHaveBeenCalled();
   }
 });
+
+// Two-step site forms: a start answers `continue` with a continuation, which
+// the block holds in memory and sends back with the finish.
+test("a start's continue answer carries its continuation", async () => {
+  for (const fixture of [signupContinue, memberContinue]) {
+    answerInTurn(fixture);
+    expect(
+      await postToPlatform({ renderer: undefined, path: "/api/x", body: {} })
+    ).toEqual({
+      outcome: "continue",
+      continuation: "lObibCzxbwmoc9RK-lXiijC1nbgow3ZKRcOa_lHF-qA",
+    });
+  }
+});
+
+test("a continuation of another shape, or on an error, is dropped", async () => {
+  for (const continuation of [
+    "short",
+    "lObibCzxbwmoc9RK-lXiijC1nbgow3ZKRcOa_lHF-qAx",
+    "lObibCzxbwmoc9RK+lXiijC1nbgow3ZKRcOa_lHF-qA",
+    "lObibCzxbwmoc9RK-lXiijC1nbgow3ZKRcOa_lHF-q=",
+    42,
+    null,
+  ]) {
+    answerInTurn({ status: 200, body: { outcome: "continue", continuation } });
+    expect(
+      await postToPlatform({ renderer: undefined, path: "/api/x", body: {} })
+    ).toEqual({ outcome: "continue" });
+  }
+  answerInTurn({
+    status: 422,
+    body: {
+      error: "invalid_field",
+      field: "email",
+      continuation: "lObibCzxbwmoc9RK-lXiijC1nbgow3ZKRcOa_lHF-qA",
+    },
+  });
+  expect(
+    await postToPlatform({ renderer: undefined, path: "/api/x", body: {} })
+  ).toEqual({ error: "invalid_field", field: "email" });
+  // a one-step outcome carries no continuation key
+  answerInTurn(signupSubscribed);
+  const answer = await postToPlatform({
+    renderer: undefined,
+    path: "/api/x",
+    body: {},
+  });
+  expect(Object.keys(answer ?? {})).toEqual(["outcome"]);
+});
+
+test("a start or a finish with a share code is asked again without it once", async () => {
+  const cases: Array<[Record<string, unknown>, Fixture, Fixture]> = [
+    [
+      { ...signupStart, referral_code: "Code234567" },
+      signupInvalidRequest,
+      signupContinue,
+    ],
+    [memberStart, memberInvalidRequest, memberContinue],
+    [
+      { ...signupFinish, referral_code: "Code234567" },
+      signupInvalidRequest,
+      signupSubscribed,
+    ],
+    [memberFinish, memberInvalidRequest, signupSubscribed],
+  ];
+  for (const [body, refused, answered] of cases) {
+    const fetchMock = answerInTurn(refused, answered);
+    const answer = await postWithShareCode({
+      renderer: undefined,
+      path: "/api/x",
+      body,
+    });
+    expect(answer).toEqual(readBody(answered));
+    const [first, second] = sentBodies(fetchMock);
+    expect(first).toEqual(body);
+    const { referral_code: _code, ...withoutCode } = body;
+    expect(second).toEqual(withoutCode);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  }
+});
+
+const readBody = (fixture: Fixture) => fixture.body;

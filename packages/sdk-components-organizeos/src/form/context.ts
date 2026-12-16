@@ -38,6 +38,12 @@ export type FormFieldConfig = {
    * never sent: the platform takes the version from its stored config.
    */
   consentVersion?: string;
+  /**
+   * The definition's `step`, 2 for a two-step site form's step-2 field and
+   * absent otherwise. Read and never sent: a published page lays its steps
+   * out from its own tree.
+   */
+  step?: 2;
 };
 
 /**
@@ -59,7 +65,8 @@ export type FormPart = {
     | "questions"
     | "consent"
     | "terms"
-    | "password";
+    | "password"
+    | "step";
   /** The form field a Field or a Field Input stands for. */
   name?: string;
   /** Reads a Field Input's current value the way the platform expects it. */
@@ -77,6 +84,12 @@ export type FormPart = {
    * between renders.
    */
   element?: () => Element | null;
+  /**
+   * The Form Step the part sits in: 2 for a part inside a step-2 Form Step,
+   * else 1. A Form Step registers itself with its own number. Undefined
+   * outside any Form Step, which counts as step 1.
+   */
+  step?: 1 | 2;
 };
 
 /** What a root shares with its parts. */

@@ -1,0 +1,12 @@
+{
+  "step": "start",
+  "form_id": "3b6e9d2c-5a1f-4c8e-a7d4-1f2e3d4c5b69",
+  "email": "ada@example.org",
+  "fields": {
+    "name": "Ada Lovelace"
+  },
+  "page_path": "/get-involved/join",
+  "accept_terms": true,
+  "website": "",
+  "referral_code": "Code234567"
+}
